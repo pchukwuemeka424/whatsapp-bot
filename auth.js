@@ -292,6 +292,59 @@ class AuthService {
             return { success: false, error: error.message };
         }
     }
+
+    // Create user (admin only)
+    async createUser(username, email, password, role = 'user') {
+        try {
+            // Check if user already exists
+            const existingUser = await this.db.getUserByEmail(email);
+            if (existingUser) {
+                throw new Error('User already exists with this email');
+            }
+
+            const existingUsername = await this.db.getUserByUsername(username);
+            if (existingUsername) {
+                throw new Error('Username already taken');
+            }
+
+            // Validate input
+            if (!username || username.length < 3) {
+                throw new Error('Username must be at least 3 characters long');
+            }
+
+            if (!email || !this.isValidEmail(email)) {
+                throw new Error('Please provide a valid email address');
+            }
+
+            if (!password || password.length < 6) {
+                throw new Error('Password must be at least 6 characters long');
+            }
+
+            // Hash password and create user
+            const hashedPassword = await this.hashPassword(password);
+            const user = await this.db.createUser({
+                username,
+                email,
+                password: hashedPassword,
+                isAdmin: role === 'admin'
+            });
+
+            return {
+                success: true,
+                user: {
+                    id: user.id,
+                    username: user.username,
+                    email: user.email,
+                    isAdmin: user.isAdmin
+                }
+            };
+        } catch (error) {
+            return {
+                success: false,
+                error: error.message
+            };
+        }
+    }
 }
 
 module.exports = AuthService;

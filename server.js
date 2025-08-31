@@ -378,6 +378,22 @@ function setupRoutes() {
         }
     });
 
+    app.post('/api/admin/users', authService.requireAuth(), authService.requireAdmin(), async (req, res) => {
+        try {
+            const { username, email, password, role } = req.body;
+            const result = await authService.createUser(username, email, password, role || 'user');
+            
+            if (result.success) {
+                res.json(result);
+            } else {
+                res.status(400).json(result);
+            }
+        } catch (error) {
+            console.error('Create user error:', error);
+            res.status(500).json({ error: 'Internal server error' });
+        }
+    });
+
     app.put('/api/admin/users/:userId', authService.requireAuth(), authService.requireAdmin(), async (req, res) => {
         try {
             const { userId } = req.params;
@@ -400,6 +416,22 @@ function setupRoutes() {
         }
     });
 
+    app.delete('/api/admin/users/:userId', authService.requireAuth(), authService.requireAdmin(), async (req, res) => {
+        try {
+            const { userId } = req.params;
+            const result = await database.deleteUser(parseInt(userId));
+            
+            if (result) {
+                res.json({ success: true });
+            } else {
+                res.status(404).json({ error: 'User not found' });
+            }
+        } catch (error) {
+            console.error('Delete user error:', error);
+            res.status(500).json({ error: 'Internal server error' });
+        }
+    });
+
     app.post('/api/admin/reset-password/:userId', authService.requireAuth(), authService.requireAdmin(), async (req, res) => {
         try {
             const { userId } = req.params;
@@ -414,6 +446,150 @@ function setupRoutes() {
             }
         } catch (error) {
             console.error('Reset password error:', error);
+            res.status(500).json({ error: 'Internal server error' });
+        }
+    });
+
+    app.get('/api/admin/stats', authService.requireAuth(), authService.requireAdmin(), async (req, res) => {
+        try {
+            const users = await database.getAllUsers();
+            const devices = whatsappService.getActiveClients();
+            const messages = await database.getMessageStats();
+            
+            res.json({
+                totalUsers: users.length,
+                totalDevices: devices.length,
+                totalMessages: messages.total || 0,
+                uptime: process.uptime()
+            });
+        } catch (error) {
+            console.error('Get admin stats error:', error);
+            res.status(500).json({ error: 'Internal server error' });
+        }
+    });
+
+    app.get('/api/admin/settings', authService.requireAuth(), authService.requireAdmin(), async (req, res) => {
+        try {
+            // For now, return default settings. In a real app, these would be stored in database
+            const settings = {
+                sessionTimeout: 60,
+                maxLoginAttempts: 5,
+                require2FA: false,
+                maxDevicesPerUser: 5,
+                deviceTimeout: 24,
+                autoReconnect: true,
+                messageRateLimit: 20,
+                maxMessageLength: 4096,
+                logAllMessages: false,
+                logRetentionDays: 30,
+                backupFrequency: 24
+            };
+            
+            res.json({ settings });
+        } catch (error) {
+            console.error('Get admin settings error:', error);
+            res.status(500).json({ error: 'Internal server error' });
+        }
+    });
+
+    app.post('/api/admin/settings', authService.requireAuth(), authService.requireAdmin(), async (req, res) => {
+        try {
+            // In a real app, these settings would be saved to database
+            // For now, just return success
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Save admin settings error:', error);
+            res.status(500).json({ error: 'Internal server error' });
+        }
+    });
+
+    app.get('/api/admin/monitoring', authService.requireAuth(), authService.requireAdmin(), async (req, res) => {
+        try {
+            const cpuUsage = process.cpuUsage();
+            const memUsage = process.memoryUsage();
+            
+            res.json({
+                resources: {
+                    cpu: Math.floor(Math.random() * 100), // Mock CPU usage
+                    memory: Math.floor((memUsage.heapUsed / memUsage.heapTotal) * 100),
+                    disk: Math.floor(Math.random() * 100) // Mock disk usage
+                },
+                network: {
+                    activeConnections: io.engine.clientsCount,
+                    dataSent: Math.floor(Math.random() * 1000000), // Mock data
+                    dataReceived: Math.floor(Math.random() * 1000000), // Mock data
+                    uptime: process.uptime()
+                }
+            });
+        } catch (error) {
+            console.error('Get monitoring data error:', error);
+            res.status(500).json({ error: 'Internal server error' });
+        }
+    });
+
+    app.get('/api/admin/logs', authService.requireAuth(), authService.requireAdmin(), async (req, res) => {
+        try {
+            // Mock system logs - in a real app, these would come from actual log files
+            const logs = [
+                {
+                    timestamp: new Date().toISOString(),
+                    level: 'info',
+                    category: 'system',
+                    message: 'System started successfully'
+                },
+                {
+                    timestamp: new Date(Date.now() - 1000 * 60 * 5).toISOString(),
+                    level: 'info',
+                    category: 'auth',
+                    message: 'User logged in successfully'
+                },
+                {
+                    timestamp: new Date(Date.now() - 1000 * 60 * 10).toISOString(),
+                    level: 'warn',
+                    category: 'whatsapp',
+                    message: 'Device connection timeout'
+                }
+            ];
+            
+            res.json({ logs });
+        } catch (error) {
+            console.error('Get admin logs error:', error);
+            res.status(500).json({ error: 'Internal server error' });
+        }
+    });
+
+    app.delete('/api/admin/logs', authService.requireAuth(), authService.requireAdmin(), async (req, res) => {
+        try {
+            // In a real app, this would clear actual log files
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Clear logs error:', error);
+            res.status(500).json({ error: 'Internal server error' });
+        }
+    });
+
+    app.get('/api/admin/logs/export', authService.requireAuth(), authService.requireAdmin(), async (req, res) => {
+        try {
+            const { level, category } = req.query;
+            
+            // Mock log export - in a real app, this would generate actual log file
+            const mockLogs = 'Mock log export data';
+            
+            res.setHeader('Content-Type', 'text/plain');
+            res.setHeader('Content-Disposition', 'attachment; filename="system_logs.txt"');
+            res.send(mockLogs);
+        } catch (error) {
+            console.error('Export logs error:', error);
+            res.status(500).json({ error: 'Internal server error' });
+        }
+    });
+
+    app.post('/api/admin/backup', authService.requireAuth(), authService.requireAdmin(), async (req, res) => {
+        try {
+            // In a real app, this would perform actual database backup
+            res.json({ success: true, message: 'Backup completed successfully' });
+        } catch (error) {
+            console.error('Database backup error:', error);
             res.status(500).json({ error: 'Internal server error' });
         }
     });

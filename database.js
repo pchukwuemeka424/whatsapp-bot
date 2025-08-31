@@ -358,6 +358,78 @@ class Database {
         });
     }
 
+    async deleteUser(userId) {
+        return new Promise((resolve, reject) => {
+            // First delete related data
+            this.db.serialize(() => {
+                this.db.run('DELETE FROM user_sessions WHERE user_id = ?', [userId]);
+                this.db.run('DELETE FROM whatsapp_devices WHERE user_id = ?', [userId]);
+                this.db.run('DELETE FROM blocked_words WHERE user_id = ?', [userId]);
+                this.db.run('DELETE FROM message_logs WHERE device_id IN (SELECT id FROM whatsapp_devices WHERE user_id = ?)', [userId]);
+                
+                // Finally delete the user
+                this.db.run('DELETE FROM users WHERE id = ?', [userId], function(err) {
+                    if (err) {
+                        reject(err);
+                    } else {
+                        resolve(this.changes > 0);
+                    }
+                });
+            });
+        });
+    }
+
+    async updateUser(userId, updates) {
+        const fields = [];
+        const values = [];
+        
+        for (const [key, value] of Object.entries(updates)) {
+            if (key !== 'id') {
+                fields.push(`${key} = ?`);
+                values.push(value);
+            }
+        }
+        
+        if (fields.length === 0) {
+            return false;
+        }
+        
+        values.push(userId);
+        
+        return new Promise((resolve, reject) => {
+            this.db.run(
+                `UPDATE users SET ${fields.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+                values,
+                function(err) {
+                    if (err) {
+                        reject(err);
+                    } else {
+                        resolve(this.changes > 0);
+                    }
+                }
+            );
+        });
+    }
+
+    async getMessageStats() {
+        return new Promise((resolve, reject) => {
+            this.db.get(
+                `SELECT 
+                    COUNT(*) as total,
+                    COUNT(CASE WHEN date(created_at) = date('now') THEN 1 END) as today,
+                    COUNT(CASE WHEN date(created_at) >= date('now', '-30 days') THEN 1 END) as this_month
+                FROM message_logs`,
+                (err, row) => {
+                    if (err) {
+                        reject(err);
+                    } else {
+                        resolve(row || { total: 0, today: 0, this_month: 0 });
+                    }
+                }
+            );
+        });
+    }
+
     async cleanup() {
         // Clean up expired sessions
         await new Promise((resolve, reject) => {
