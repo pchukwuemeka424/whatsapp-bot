@@ -1,0 +1,294 @@
+<%- include('../partials/header') %>
+
+<div class="container-fluid">
+    <div class="row">
+        <!-- Sidebar -->
+        <div class="col-md-3 col-lg-2 sidebar">
+            <div class="px-3">
+                <h6 class="text-light mb-3">
+                    <i class="bi bi-person-circle me-2"></i>
+                    <%= user.full_name %>
+                </h6>
+                <nav class="nav flex-column">
+                    <a class="nav-link" href="/user/dashboard">
+                        <i class="bi bi-speedometer2 me-2"></i>
+                        Dashboard
+                    </a>
+                    <a class="nav-link" href="/user/devices/add">
+                        <i class="bi bi-plus-circle me-2"></i>
+                        Add Device
+                    </a>
+                    <a class="nav-link" href="/user/profile">
+                        <i class="bi bi-person me-2"></i>
+                        Profile
+                    </a>
+                </nav>
+            </div>
+        </div>
+        
+        <!-- Main Content -->
+        <div class="col-md-9 col-lg-10 main-content">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h1 class="h3 mb-0">
+                    <i class="bi bi-phone me-2"></i>
+                    <%= device.device_name %>
+                </h1>
+                <a href="/user/dashboard" class="btn btn-outline-secondary">
+                    <i class="bi bi-arrow-left me-2"></i>
+                    Back to Dashboard
+                </a>
+            </div>
+            
+            <!-- Device Status Card -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="bi bi-info-circle me-2"></i>
+                        Device Information
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <p><strong>Device Name:</strong> <%= device.device_name %></p>
+                            <p><strong>Phone Number:</strong> <%= device.phone_number || 'Not connected' %></p>
+                            <p><strong>Status:</strong> 
+                                <span class="badge <%= device.status === 'connected' ? 'bg-success' : device.status === 'pending' ? 'bg-warning' : 'bg-danger' %>">
+                                    <%= device.status %>
+                                </span>
+                            </p>
+                        </div>
+                        <div class="col-md-6">
+                            <p><strong>Created:</strong> <%= new Date(device.created_at).toLocaleString() %></p>
+                            <p><strong>Last Seen:</strong> <%= device.last_seen ? new Date(device.last_seen).toLocaleString() : 'Never' %></p>
+                            <p><strong>Blocked Contacts:</strong> <%= device.blocked_contacts || 0 %></p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="row">
+                <!-- Blocklist Management -->
+                <div class="col-lg-6">
+                    <div class="card">
+                        <div class="card-header d-flex justify-content-between align-items-center">
+                            <h6 class="mb-0">
+                                <i class="bi bi-ban me-2"></i>
+                                Blocklist Management
+                            </h6>
+                            <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#addBlockModal">
+                                <i class="bi bi-plus me-1"></i>
+                                Add Contact
+                            </button>
+                        </div>
+                        <div class="card-body">
+                            <% if (blocklist && blocklist.length > 0) { %>
+                                <div class="table-responsive">
+                                    <table class="table table-sm">
+                                        <thead>
+                                            <tr>
+                                                <th>Phone Number</th>
+                                                <th>Contact Name</th>
+                                                <th>Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <% blocklist.forEach(blocked => { %>
+                                                <tr>
+                                                    <td><code><%= blocked.phone_number %></code></td>
+                                                    <td><%= blocked.contact_name || 'Unknown' %></td>
+                                                    <td>
+                                                        <button class="btn btn-sm btn-outline-danger" onclick="removeFromBlocklist('<%= blocked.id %>')">
+                                                            <i class="bi bi-trash"></i>
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            <% }); %>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            <% } else { %>
+                                <div class="text-center py-3">
+                                    <i class="bi bi-ban text-muted" style="font-size: 2rem;"></i>
+                                    <p class="text-muted mt-2">No blocked contacts</p>
+                                </div>
+                            <% } %>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Send Message -->
+                <div class="col-lg-6">
+                    <div class="card">
+                        <div class="card-header">
+                            <h6 class="mb-0">
+                                <i class="bi bi-chat me-2"></i>
+                                Send Message
+                            </h6>
+                        </div>
+                        <div class="card-body">
+                            <form id="sendMessageForm">
+                                <div class="mb-3">
+                                    <label for="to" class="form-label">Phone Number</label>
+                                    <input type="tel" class="form-control" id="to" placeholder="+1234567890" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label for="message" class="form-label">Message</label>
+                                    <textarea class="form-control" id="message" rows="3" placeholder="Enter your message..." required></textarea>
+                                </div>
+                                <button type="submit" class="btn btn-primary">
+                                    <i class="bi bi-send me-2"></i>
+                                    Send Message
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                    
+                    <!-- Recent Messages -->
+                    <div class="card mt-3">
+                        <div class="card-header">
+                            <h6 class="mb-0">
+                                <i class="bi bi-clock-history me-2"></i>
+                                Recent Messages
+                            </h6>
+                        </div>
+                        <div class="card-body">
+                            <% if (recentMessages && recentMessages.length > 0) { %>
+                                <div style="max-height: 300px; overflow-y: auto;">
+                                    <% recentMessages.slice(0, 10).forEach(msg => { %>
+                                        <div class="border-bottom pb-2 mb-2">
+                                            <div class="d-flex justify-content-between">
+                                                <small class="text-muted">
+                                                    <%= msg.from_number %> → <%= msg.to_number %>
+                                                </small>
+                                                <small class="text-muted">
+                                                    <%= new Date(msg.timestamp).toLocaleString() %>
+                                                </small>
+                                            </div>
+                                            <p class="mb-0 small"><%= msg.message_content %></p>
+                                        </div>
+                                    <% }); %>
+                                </div>
+                            <% } else { %>
+                                <div class="text-center py-3">
+                                    <i class="bi bi-chat text-muted" style="font-size: 2rem;"></i>
+                                    <p class="text-muted mt-2">No recent messages</p>
+                                </div>
+                            <% } %>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Add to Blocklist Modal -->
+<div class="modal fade" id="addBlockModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Add to Blocklist</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="addBlockForm">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="blockPhone" class="form-label">Phone Number *</label>
+                        <input type="tel" class="form-control" id="blockPhone" placeholder="+1234567890" required>
+                    </div>
+                    <div class="mb-3">
+                        <label for="blockName" class="form-label">Contact Name</label>
+                        <input type="text" class="form-control" id="blockName" placeholder="Optional contact name">
+                    </div>
+                    <div class="mb-3">
+                        <label for="blockReason" class="form-label">Reason</label>
+                        <input type="text" class="form-control" id="blockReason" placeholder="Optional reason for blocking">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger">Add to Blocklist</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+    const deviceId = '<%= device.id %>';
+    
+    // Send message form
+    document.getElementById('sendMessageForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+        
+        const to = document.getElementById('to').value;
+        const message = document.getElementById('message').value;
+        
+        try {
+            const response = await makeRequest(`/user/devices/${deviceId}/send-message`, {
+                method: 'POST',
+                body: JSON.stringify({ to, message })
+            });
+            
+            if (response.success) {
+                showToast('Message sent successfully', 'success');
+                document.getElementById('message').value = '';
+            } else {
+                showToast(response.error || 'Failed to send message', 'error');
+            }
+        } catch (error) {
+            showToast('Failed to send message: ' + error.message, 'error');
+        }
+    });
+    
+    // Add to blocklist form
+    document.getElementById('addBlockForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+        
+        const phone_number = document.getElementById('blockPhone').value;
+        const contact_name = document.getElementById('blockName').value;
+        const reason = document.getElementById('blockReason').value;
+        
+        try {
+            const response = await makeRequest(`/user/devices/${deviceId}/blocklist/add`, {
+                method: 'POST',
+                body: JSON.stringify({ phone_number, contact_name, reason })
+            });
+            
+            if (response.success) {
+                showToast('Contact added to blocklist', 'success');
+                bootstrap.Modal.getInstance(document.getElementById('addBlockModal')).hide();
+                setTimeout(() => location.reload(), 1000);
+            } else {
+                showToast(response.error || 'Failed to add to blocklist', 'error');
+            }
+        } catch (error) {
+            showToast('Failed to add to blocklist: ' + error.message, 'error');
+        }
+    });
+    
+    // Remove from blocklist
+    async function removeFromBlocklist(blocklistId) {
+        if (!confirm('Are you sure you want to remove this contact from the blocklist?')) {
+            return;
+        }
+        
+        try {
+            const response = await makeRequest(`/user/devices/${deviceId}/blocklist/${blocklistId}`, {
+                method: 'DELETE'
+            });
+            
+            if (response.success) {
+                showToast('Contact removed from blocklist', 'success');
+                setTimeout(() => location.reload(), 1000);
+            } else {
+                showToast(response.error || 'Failed to remove from blocklist', 'error');
+            }
+        } catch (error) {
+            showToast('Failed to remove from blocklist: ' + error.message, 'error');
+        }
+    }
+</script>
+
+<%- include('../partials/footer') %>

@@ -1,0 +1,178 @@
+<%- include('../partials/header') %>
+
+<div class="container-fluid min-vh-100 d-flex align-items-center justify-content-center bg-dark">
+    <div class="row w-100">
+        <div class="col-md-6 offset-md-3 col-lg-4 offset-lg-4">
+            <div class="card shadow-lg border-0">
+                <div class="card-header text-center py-4 bg-dark text-white">
+                    <h3 class="mb-0">
+                        <i class="bi bi-shield-check me-2"></i>
+                        Admin Portal
+                    </h3>
+                    <p class="text-light mb-0 opacity-75">System Administration Access</p>
+                </div>
+                
+                <div class="card-body p-4">
+                    <% if (typeof error !== 'undefined' && error) { %>
+                        <div class="alert alert-danger" role="alert">
+                            <i class="bi bi-exclamation-triangle me-2"></i>
+                            <%= error %>
+                        </div>
+                    <% } %>
+                    
+                    <div class="alert alert-warning" role="alert">
+                        <i class="bi bi-info-circle me-2"></i>
+                        <strong>Authorized Personnel Only</strong><br>
+                        This area is restricted to system administrators.
+                    </div>
+                    
+                    <form method="POST" action="/auth/admin/login" id="adminLoginForm">
+                        <div class="mb-3">
+                            <label for="username" class="form-label">
+                                <i class="bi bi-person me-1"></i>
+                                Admin Username
+                            </label>
+                            <input 
+                                type="text" 
+                                class="form-control" 
+                                id="username" 
+                                name="username" 
+                                required 
+                                placeholder="Enter admin username"
+                                autocomplete="username"
+                            >
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label for="password" class="form-label">
+                                <i class="bi bi-lock me-1"></i>
+                                Admin Password
+                            </label>
+                            <div class="input-group">
+                                <input 
+                                    type="password" 
+                                    class="form-control" 
+                                    id="password" 
+                                    name="password" 
+                                    required 
+                                    placeholder="Enter admin password"
+                                    autocomplete="current-password"
+                                >
+                                <button class="btn btn-outline-secondary" type="button" id="togglePassword">
+                                    <i class="bi bi-eye"></i>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div class="d-grid mb-3">
+                            <button type="submit" class="btn btn-dark btn-lg" id="loginBtn">
+                                <i class="bi bi-shield-check me-2"></i>
+                                Access Admin Panel
+                            </button>
+                        </div>
+                    </form>
+                    
+                    <div class="text-center">
+                        <hr class="my-3">
+                        <p class="mb-0">
+                            <a href="/" class="text-muted text-decoration-none">
+                                <i class="bi bi-house me-1"></i>
+                                Return to Main Site
+                            </a>
+                        </p>
+                        <p class="mb-0 mt-2">
+                            <a href="/login" class="text-muted text-decoration-none">
+                                <i class="bi bi-person me-1"></i>
+                                User Login
+                            </a>
+                        </p>
+                    </div>
+                </div>
+                
+                <div class="card-footer bg-light text-center">
+                    <small class="text-muted">
+                        <i class="bi bi-shield-lock me-1"></i>
+                        Secure admin authentication required
+                    </small>
+                </div>
+            </div>
+            
+            <!-- Back to Home -->
+            <div class="text-center mt-3">
+                <a href="/" class="text-light text-decoration-none">
+                    <i class="bi bi-arrow-left me-1"></i>
+                    Back to Home
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Toggle password visibility
+    document.getElementById('togglePassword').addEventListener('click', function() {
+        const passwordInput = document.getElementById('password');
+        const icon = this.querySelector('i');
+        
+        if (passwordInput.type === 'password') {
+            passwordInput.type = 'text';
+            icon.className = 'bi bi-eye-slash';
+        } else {
+            passwordInput.type = 'password';
+            icon.className = 'bi bi-eye';
+        }
+    });
+    
+    // Form submission with loading state
+    document.getElementById('adminLoginForm').addEventListener('submit', function(e) {
+        const submitBtn = document.getElementById('loginBtn');
+        setLoading(submitBtn, true);
+    });
+    
+    // Auto-focus on first input
+    document.getElementById('username').focus();
+    
+    // Enhanced security: Clear form on page load
+    window.addEventListener('load', function() {
+        document.getElementById('adminLoginForm').reset();
+    });
+    
+    // Disable right-click context menu for added security
+    document.addEventListener('contextmenu', function(e) {
+        e.preventDefault();
+    });
+    
+    // Disable F12 and other developer shortcuts
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'F12' || 
+            (e.ctrlKey && e.shiftKey && e.key === 'I') ||
+            (e.ctrlKey && e.shiftKey && e.key === 'C') ||
+            (e.ctrlKey && e.key === 'U')) {
+            e.preventDefault();
+            return false;
+        }
+    });
+</script>
+
+<style>
+    body {
+        background: linear-gradient(135deg, #1a1a1a 0%, #2c3e50 100%);
+    }
+    
+    .card {
+        backdrop-filter: blur(10px);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    
+    .form-control:focus {
+        border-color: #343a40;
+        box-shadow: 0 0 0 0.2rem rgba(52, 58, 64, 0.25);
+    }
+    
+    .btn-dark:hover {
+        background-color: #1a1a1a;
+        border-color: #1a1a1a;
+    }
+</style>
+
+<%- include('../partials/footer') %>

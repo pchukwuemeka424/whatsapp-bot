@@ -1,350 +1,192 @@
-const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
-const crypto = require('crypto');
+const { userQueries, adminQueries } = require('./database');
 
-class AuthService {
-    constructor(database) {
-        this.db = database;
-        this.jwtSecret = process.env.JWT_SECRET || 'your-super-secret-jwt-key';
-        this.sessionDuration = process.env.SESSION_DURATION || '24h';
-    }
+// Hash password
+async function hashPassword(password) {
+    const saltRounds = 10;
+    return await bcrypt.hash(password, saltRounds);
+}
 
-    // Generate JWT token
-    generateToken(payload) {
-        return jwt.sign(payload, this.jwtSecret, { 
-            expiresIn: this.sessionDuration,
-            issuer: 'whatsapp-bot',
-            audience: 'whatsapp-bot-users'
-        });
-    }
+// Verify password
+async function verifyPassword(password, hash) {
+    return await bcrypt.compare(password, hash);
+}
 
-    // Verify JWT token
-    verifyToken(token) {
-        try {
-            return jwt.verify(token, this.jwtSecret, {
-                issuer: 'whatsapp-bot',
-                audience: 'whatsapp-bot-users'
-            });
-        } catch (error) {
-            return null;
-        }
-    }
-
-    // Hash password
-    async hashPassword(password) {
-        return bcrypt.hash(password, 12);
-    }
-
-    // Compare password
-    async comparePassword(password, hash) {
-        return bcrypt.compare(password, hash);
-    }
-
-    // Generate token hash for database storage
-    generateTokenHash(token) {
-        return crypto.createHash('sha256').update(token).digest('hex');
-    }
-
-    // Register user
-    async register({ username, email, password }) {
-        try {
-            // Check if user already exists
-            const existingUser = await this.db.getUserByEmail(email);
-            if (existingUser) {
-                throw new Error('User already exists with this email');
-            }
-
-            const existingUsername = await this.db.getUserByUsername(username);
-            if (existingUsername) {
-                throw new Error('Username already taken');
-            }
-
-            // Validate input
-            if (!username || username.length < 3) {
-                throw new Error('Username must be at least 3 characters long');
-            }
-
-            if (!email || !this.isValidEmail(email)) {
-                throw new Error('Please provide a valid email address');
-            }
-
-            if (!password || password.length < 6) {
-                throw new Error('Password must be at least 6 characters long');
-            }
-
-            // Hash password and create user
-            const hashedPassword = await this.hashPassword(password);
-            const user = await this.db.createUser({
-                username,
-                email,
-                password: hashedPassword,
-                isAdmin: false
-            });
-
-            return {
-                success: true,
-                user: {
-                    id: user.id,
-                    username: user.username,
-                    email: user.email,
-                    isAdmin: user.isAdmin
-                }
-            };
-        } catch (error) {
-            return {
-                success: false,
-                error: error.message
-            };
-        }
-    }
-
-    // Login user
-    async login({ email, password }) {
-        try {
-            // Find user
-            const user = await this.db.getUserByEmail(email);
-            if (!user) {
-                throw new Error('Invalid email or password');
-            }
-
-            // Check password
-            const isValidPassword = await this.comparePassword(password, user.password_hash);
-            if (!isValidPassword) {
-                throw new Error('Invalid email or password');
-            }
-
-            // Generate token
-            const tokenPayload = {
-                userId: user.id,
-                username: user.username,
-                email: user.email,
-                isAdmin: user.is_admin === 1,
-                type: 'access'
-            };
-
-            const token = this.generateToken(tokenPayload);
-            const tokenHash = this.generateTokenHash(token);
-
-            // Calculate expiration date
-            const expiresAt = new Date();
-            expiresAt.setDate(expiresAt.getDate() + 1); // 24 hours from now
-
-            // Store session in database
-            await this.db.createSession(user.id, tokenHash, expiresAt.toISOString());
-
-            return {
-                success: true,
-                token,
-                user: {
-                    id: user.id,
-                    username: user.username,
-                    email: user.email,
-                    isAdmin: user.is_admin === 1
-                }
-            };
-        } catch (error) {
-            return {
-                success: false,
-                error: error.message
-            };
-        }
-    }
-
-    // Logout user
-    async logout(token) {
-        try {
-            const tokenHash = this.generateTokenHash(token);
-            await this.db.deleteSession(tokenHash);
-            return { success: true };
-        } catch (error) {
-            return { success: false, error: error.message };
-        }
-    }
-
-    // Validate session
-    async validateSession(token) {
-        try {
-            // Verify JWT
-            const decoded = this.verifyToken(token);
-            if (!decoded) {
-                return { valid: false, error: 'Invalid token' };
-            }
-
-            // Check database session
-            const tokenHash = this.generateTokenHash(token);
-            const session = await this.db.getValidSession(tokenHash);
-            if (!session) {
-                return { valid: false, error: 'Session expired or invalid' };
-            }
-
-            // Get current user data
-            const user = await this.db.getUserById(decoded.userId);
-            if (!user) {
-                return { valid: false, error: 'User not found' };
-            }
-
-            return {
-                valid: true,
-                user: {
-                    id: user.id,
-                    username: user.username,
-                    email: user.email,
-                    isAdmin: user.is_admin === 1
-                }
-            };
-        } catch (error) {
-            return { valid: false, error: error.message };
-        }
-    }
-
-    // Middleware for protecting routes
-    requireAuth() {
-        return async (req, res, next) => {
-            try {
-                const authHeader = req.headers.authorization;
-                if (!authHeader || !authHeader.startsWith('Bearer ')) {
-                    return res.status(401).json({ error: 'No token provided' });
-                }
-
-                const token = authHeader.substring(7);
-                const validation = await this.validateSession(token);
-
-                if (!validation.valid) {
-                    return res.status(401).json({ error: validation.error });
-                }
-
-                req.user = validation.user;
-                next();
-            } catch (error) {
-                res.status(500).json({ error: 'Authentication error' });
-            }
-        };
-    }
-
-    // Middleware for admin-only routes
-    requireAdmin() {
-        return async (req, res, next) => {
-            try {
-                if (!req.user) {
-                    return res.status(401).json({ error: 'Authentication required' });
-                }
-
-                if (!req.user.isAdmin) {
-                    return res.status(403).json({ error: 'Admin access required' });
-                }
-
-                next();
-            } catch (error) {
-                res.status(500).json({ error: 'Authorization error' });
-            }
-        };
-    }
-
-    // Utility functions
-    isValidEmail(email) {
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        return emailRegex.test(email);
-    }
-
-    // Change password
-    async changePassword(userId, currentPassword, newPassword) {
-        try {
-            const user = await this.db.getUserById(userId);
-            if (!user) {
-                throw new Error('User not found');
-            }
-
-            const isValidPassword = await this.comparePassword(currentPassword, user.password_hash);
-            if (!isValidPassword) {
-                throw new Error('Current password is incorrect');
-            }
-
-            if (newPassword.length < 6) {
-                throw new Error('New password must be at least 6 characters long');
-            }
-
-            const hashedNewPassword = await this.hashPassword(newPassword);
-            await this.db.updateUser(userId, { password_hash: hashedNewPassword });
-
-            return { success: true };
-        } catch (error) {
-            return { success: false, error: error.message };
-        }
-    }
-
-    // Reset password (admin only)
-    async resetUserPassword(adminUserId, targetUserId, newPassword) {
-        try {
-            const admin = await this.db.getUserById(adminUserId);
-            if (!admin || !admin.is_admin) {
-                throw new Error('Admin access required');
-            }
-
-            if (newPassword.length < 6) {
-                throw new Error('Password must be at least 6 characters long');
-            }
-
-            const hashedPassword = await this.hashPassword(newPassword);
-            await this.db.updateUser(targetUserId, { password_hash: hashedPassword });
-
-            return { success: true };
-        } catch (error) {
-            return { success: false, error: error.message };
-        }
-    }
-
-    // Create user (admin only)
-    async createUser(username, email, password, role = 'user') {
-        try {
-            // Check if user already exists
-            const existingUser = await this.db.getUserByEmail(email);
-            if (existingUser) {
-                throw new Error('User already exists with this email');
-            }
-
-            const existingUsername = await this.db.getUserByUsername(username);
-            if (existingUsername) {
-                throw new Error('Username already taken');
-            }
-
-            // Validate input
-            if (!username || username.length < 3) {
-                throw new Error('Username must be at least 3 characters long');
-            }
-
-            if (!email || !this.isValidEmail(email)) {
-                throw new Error('Please provide a valid email address');
-            }
-
-            if (!password || password.length < 6) {
-                throw new Error('Password must be at least 6 characters long');
-            }
-
-            // Hash password and create user
-            const hashedPassword = await this.hashPassword(password);
-            const user = await this.db.createUser({
-                username,
-                email,
-                password: hashedPassword,
-                isAdmin: role === 'admin'
-            });
-
-            return {
-                success: true,
-                user: {
-                    id: user.id,
-                    username: user.username,
-                    email: user.email,
-                    isAdmin: user.isAdmin
-                }
-            };
-        } catch (error) {
-            return {
-                success: false,
-                error: error.message
-            };
-        }
+// Middleware to check if user is authenticated
+function requireAuth(req, res, next) {
+    if (req.session && req.session.user) {
+        next();
+    } else {
+        res.redirect('/login');
     }
 }
 
-module.exports = AuthService;
+// Middleware to check if admin is authenticated
+function requireAdminAuth(req, res, next) {
+    if (req.session && req.session.admin) {
+        next();
+    } else {
+        res.redirect('/admin/login');
+    }
+}
+
+// Middleware to redirect authenticated users away from login pages
+function redirectIfAuthenticated(req, res, next) {
+    if (req.session && req.session.user) {
+        res.redirect('/dashboard');
+    } else {
+        next();
+    }
+}
+
+// Middleware to redirect authenticated admins away from login pages
+function redirectIfAdminAuthenticated(req, res, next) {
+    if (req.session && req.session.admin) {
+        res.redirect('/admin/dashboard');
+    } else {
+        next();
+    }
+}
+
+// User registration
+async function registerUser(userData) {
+    const { username, email, password, full_name } = userData;
+    
+    try {
+        // Check if user already exists
+        const existingUser = await userQueries.findByEmail(email);
+        if (existingUser) {
+            throw new Error('User with this email already exists');
+        }
+        
+        const existingUsername = await userQueries.findByUsername(username);
+        if (existingUsername) {
+            throw new Error('Username already taken');
+        }
+        
+        // Hash password
+        const password_hash = await hashPassword(password);
+        
+        // Create user
+        const result = await userQueries.createUser({
+            username,
+            email,
+            password_hash,
+            full_name
+        });
+        
+        return { success: true, userId: result.insertId };
+    } catch (error) {
+        return { success: false, error: error.message };
+    }
+}
+
+// User login
+async function loginUser(email, password) {
+    try {
+        const user = await userQueries.findByEmail(email);
+        if (!user) {
+            throw new Error('Invalid email or password');
+        }
+        
+        const isValidPassword = await verifyPassword(password, user.password_hash);
+        if (!isValidPassword) {
+            throw new Error('Invalid email or password');
+        }
+        
+        // Remove password hash from user object
+        delete user.password_hash;
+        
+        return { success: true, user };
+    } catch (error) {
+        return { success: false, error: error.message };
+    }
+}
+
+// Admin login
+async function loginAdmin(username, password) {
+    try {
+        const admin = await adminQueries.findByUsername(username);
+        if (!admin) {
+            throw new Error('Invalid username or password');
+        }
+        
+        const isValidPassword = await verifyPassword(password, admin.password_hash);
+        if (!isValidPassword) {
+            throw new Error('Invalid username or password');
+        }
+        
+        // Update last login
+        await adminQueries.updateLastLogin(admin.id);
+        
+        // Remove password hash from admin object
+        delete admin.password_hash;
+        
+        return { success: true, admin };
+    } catch (error) {
+        return { success: false, error: error.message };
+    }
+}
+
+// Validate registration data
+function validateRegistrationData(data) {
+    const errors = [];
+    
+    if (!data.username || data.username.length < 3) {
+        errors.push('Username must be at least 3 characters long');
+    }
+    
+    if (!data.email || !isValidEmail(data.email)) {
+        errors.push('Please provide a valid email address');
+    }
+    
+    if (!data.password || data.password.length < 6) {
+        errors.push('Password must be at least 6 characters long');
+    }
+    
+    if (!data.full_name || data.full_name.length < 2) {
+        errors.push('Full name must be at least 2 characters long');
+    }
+    
+    if (data.password !== data.confirm_password) {
+        errors.push('Passwords do not match');
+    }
+    
+    return errors;
+}
+
+// Email validation
+function isValidEmail(email) {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    return emailRegex.test(email);
+}
+
+// Generate secure session ID
+function generateSessionId() {
+    return require('crypto').randomBytes(32).toString('hex');
+}
+
+// Session cleanup middleware
+function cleanupExpiredSessions(req, res, next) {
+    if (req.session && req.session.user) {
+        // Check if session is expired (optional - Express session handles this automatically)
+        req.session.touch(); // Update session activity
+    }
+    next();
+}
+
+module.exports = {
+    hashPassword,
+    verifyPassword,
+    requireAuth,
+    requireAdminAuth,
+    redirectIfAuthenticated,
+    redirectIfAdminAuthenticated,
+    registerUser,
+    loginUser,
+    loginAdmin,
+    validateRegistrationData,
+    isValidEmail,
+    generateSessionId,
+    cleanupExpiredSessions
+};
