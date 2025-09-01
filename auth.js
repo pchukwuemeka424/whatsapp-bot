@@ -30,6 +30,15 @@ function requireAdminAuth(req, res, next) {
     }
 }
 
+// Middleware to check if admin is authenticated for API routes
+function requireAdminAuthAPI(req, res, next) {
+    if (req.session && req.session.admin) {
+        next();
+    } else {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+    }
+}
+
 // Middleware to redirect authenticated users away from login pages
 function redirectIfAuthenticated(req, res, next) {
     if (req.session && req.session.user) {
@@ -180,6 +189,7 @@ module.exports = {
     verifyPassword,
     requireAuth,
     requireAdminAuth,
+    requireAdminAuthAPI,
     redirectIfAuthenticated,
     redirectIfAdminAuthenticated,
     registerUser,

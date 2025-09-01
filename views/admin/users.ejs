@@ -1,0 +1,195 @@
+<%- include('../partials/header') %>
+
+<div class="container-fluid">
+    <div class="row">
+        <!-- Admin Sidebar -->
+        <div class="col-md-3 col-lg-2 sidebar">
+            <div class="px-3">
+                <h6 class="text-light mb-3">
+                    <i class="bi bi-shield-check me-2"></i>
+                    Admin: <%= admin.full_name %>
+                </h6>
+                <nav class="nav flex-column">
+                    <a class="nav-link" href="/admin/dashboard">
+                        <i class="bi bi-speedometer2 me-2"></i>
+                        Dashboard
+                    </a>
+                    <a class="nav-link active" href="/admin/users">
+                        <i class="bi bi-people me-2"></i>
+                        Users
+                    </a>
+                    <a class="nav-link" href="/admin/devices">
+                        <i class="bi bi-phone me-2"></i>
+                        Devices
+                    </a>
+                    <a class="nav-link" href="/admin/blocked-words">
+                        <i class="bi bi-shield-x me-2"></i>
+                        Blocked Words
+                    </a>
+                    <a class="nav-link" href="/admin/monitoring">
+                        <i class="bi bi-graph-up me-2"></i>
+                        Monitoring
+                    </a>
+                </nav>
+            </div>
+        </div>
+        
+        <!-- Main Content -->
+        <div class="col-md-9 col-lg-10 main-content">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h1 class="h3 mb-0">
+                    <i class="bi bi-people me-2"></i>
+                    Users Management
+                </h1>
+                <div class="btn-group">
+                    <button class="btn btn-outline-primary" onclick="refreshUsers()">
+                        <i class="bi bi-arrow-clockwise me-2"></i>
+                        Refresh
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Users Table -->
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0">
+                        <i class="bi bi-people me-2"></i>
+                        All Users (<%= users.length %>)
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <% if (users.length === 0) { %>
+                        <div class="text-center py-5">
+                            <i class="bi bi-people text-muted" style="font-size: 3rem;"></i>
+                            <h5 class="text-muted mt-3">No users found</h5>
+                            <p class="text-muted">Users will appear here once they register.</p>
+                        </div>
+                    <% } else { %>
+                        <div class="table-responsive">
+                            <table class="table table-hover">
+                                <thead>
+                                    <tr>
+                                        <th>User</th>
+                                        <th>Email</th>
+                                        <th>Phone</th>
+                                        <th>Status</th>
+                                        <th>Devices</th>
+                                        <th>Created</th>
+                                        <th>Last Login</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <% users.forEach(user => { %>
+                                        <tr>
+                                            <td>
+                                                <div class="d-flex align-items-center">
+                                                    <div class="avatar me-3">
+                                                        <i class="bi bi-person-circle text-primary" style="font-size: 2rem;"></i>
+                                                    </div>
+                                                    <div>
+                                                        <strong><%= user.full_name %></strong>
+                                                        <% if (user.is_admin) { %>
+                                                            <span class="badge bg-warning ms-2">Admin</span>
+                                                        <% } %>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <code class="text-muted">
+                                                    <%= user.email %>
+                                                </code>
+                                            </td>
+                                            <td>
+                                                <span class="text-muted">
+                                                    <%= user.phone_number || 'N/A' %>
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <span class="badge <%= user.is_active ? 'bg-success' : 'bg-danger' %>">
+                                                    <%= user.is_active ? 'Active' : 'Inactive' %>
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <span class="badge bg-info">
+                                                    <%= user.device_count || 0 %> devices
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <small class="text-muted">
+                                                    <%= user.created_at ? new Date(user.created_at).toLocaleDateString() : 'N/A' %>
+                                                </small>
+                                            </td>
+                                            <td>
+                                                <small class="text-muted">
+                                                    <%= user.last_login ? new Date(user.last_login).toLocaleString() : 'Never' %>
+                                                </small>
+                                            </td>
+                                            <td>
+                                                <div class="btn-group btn-group-sm">
+                                                    <a href="/admin/users/<%= user.id %>" class="btn btn-outline-primary btn-sm" title="View Details">
+                                                        <i class="bi bi-eye"></i>
+                                                    </a>
+                                                    <button class="btn btn-outline-<%= user.is_active ? 'warning' : 'success' %> btn-sm" 
+                                                            onclick="toggleUserStatus('<%= user.id %>', <%= user.is_active %>)"
+                                                            title="<%= user.is_active ? 'Deactivate' : 'Activate' %> User">
+                                                        <i class="bi bi-<%= user.is_active ? 'pause' : 'play' %>"></i>
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    <% }); %>
+                                </tbody>
+                            </table>
+                        </div>
+                    <% } %>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Refresh users list
+    async function refreshUsers() {
+        try {
+            window.location.reload();
+        } catch (error) {
+            console.error('Error refreshing users:', error);
+            showToast('Failed to refresh users', 'error');
+        }
+    }
+    
+    // Toggle user status
+    async function toggleUserStatus(userId, currentStatus) {
+        const action = currentStatus ? 'deactivate' : 'activate';
+        const confirmMessage = `Are you sure you want to ${action} this user?`;
+        
+        if (!confirm(confirmMessage)) {
+            return;
+        }
+        
+        try {
+            const response = await makeRequest(`/admin/api/users/${userId}/toggle-status`, {
+                method: 'POST'
+            });
+            
+            if (response.success) {
+                showToast(`User ${action}d successfully`, 'success');
+                setTimeout(() => {
+                    window.location.reload();
+                }, 1000);
+            } else {
+                showToast(response.error || `Failed to ${action} user`, 'error');
+            }
+        } catch (error) {
+            console.error('Toggle user status error:', error);
+            showToast(`Failed to ${action} user: ${error.message}`, 'error');
+        }
+    }
+    
+    // Auto-refresh every 30 seconds
+    setupAutoRefresh(refreshUsers, 30000);
+</script>
+
+<%- include('../partials/footer') %>

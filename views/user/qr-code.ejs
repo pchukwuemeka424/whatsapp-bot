@@ -143,22 +143,35 @@
     let qrTimer;
     let statusCheckInterval;
     let timeLeft = 120; // 2 minutes
+    let socket;
     
-    // Initialize WebSocket connection
-    const socket = io();
+    // Initialize WebSocket connection when Socket.IO is ready
+    function initializeSocket() {
+        if (typeof io !== 'undefined') {
+            socket = io();
+            setupSocketListeners();
+        } else {
+            console.log('Socket.IO not available, using polling only');
+            // Continue with polling only if Socket.IO fails to load
+        }
+    }
     
-    // Join session room for real-time updates
-    socket.emit('join-session', sessionId);
+    function setupSocketListeners() {
+        if (!socket) return;
     
-    // Listen for QR code updates
-    socket.on('qr-code', (qrCodeData) => {
-        displayQRCode(qrCodeData);
-    });
-    
-    // Listen for status updates
-    socket.on('status-update', (status) => {
-        updateStatus(status);
-    });
+        // Join session room for real-time updates
+        socket.emit('join-session', sessionId);
+        
+        // Listen for QR code updates
+        socket.on('qr-code', (qrCodeData) => {
+            displayQRCode(qrCodeData);
+        });
+        
+        // Listen for status updates
+        socket.on('status-update', (status) => {
+            updateStatus(status);
+        });
+    }
     
     // Start polling for QR code and status
     function startPolling() {
@@ -187,9 +200,9 @@
         const qrCodeDiv = document.getElementById('qrCodeDiv');
         const qrCodeImage = document.getElementById('qrCodeImage');
         
-        loadingSpinner.style.display = 'none';
-        qrCodeDiv.style.display = 'block';
-        qrCodeImage.src = qrCodeData;
+        if (loadingSpinner) loadingSpinner.style.display = 'none';
+        if (qrCodeDiv) qrCodeDiv.style.display = 'block';
+        if (qrCodeImage) qrCodeImage.src = qrCodeData;
         
         updateStatus('pending');
         startTimer();
@@ -201,20 +214,22 @@
         const successAlert = document.getElementById('successAlert');
         const errorAlert = document.getElementById('errorAlert');
         
-        // Hide all alerts first
-        statusAlert.style.display = 'none';
-        successAlert.style.display = 'none';
-        errorAlert.style.display = 'none';
+        // Hide all alerts first (with null checks)
+        if (statusAlert) statusAlert.style.display = 'none';
+        if (successAlert) successAlert.style.display = 'none';
+        if (errorAlert) errorAlert.style.display = 'none';
         
         switch(status) {
             case 'pending':
-                statusAlert.style.display = 'block';
-                statusAlert.className = 'alert alert-warning';
-                statusText.textContent = 'Waiting for QR code scan...';
+                if (statusAlert) {
+                    statusAlert.style.display = 'block';
+                    statusAlert.className = 'alert alert-warning';
+                }
+                if (statusText) statusText.textContent = 'Waiting for QR code scan...';
                 break;
                 
             case 'connected':
-                successAlert.style.display = 'block';
+                if (successAlert) successAlert.style.display = 'block';
                 clearInterval(statusCheckInterval);
                 clearInterval(qrTimer);
                 setTimeout(() => {
@@ -223,9 +238,11 @@
                 break;
                 
             case 'disconnected':
-                statusAlert.style.display = 'block';
-                statusAlert.className = 'alert alert-danger';
-                statusText.textContent = 'Device disconnected';
+                if (statusAlert) {
+                    statusAlert.style.display = 'block';
+                    statusAlert.className = 'alert alert-danger';
+                }
+                if (statusText) statusText.textContent = 'Device disconnected';
                 break;
                 
             case 'error':
@@ -234,9 +251,11 @@
                 
             case 'initializing':
             default:
-                statusAlert.style.display = 'block';
-                statusAlert.className = 'alert alert-info';
-                statusText.textContent = 'Initializing WhatsApp client...';
+                if (statusAlert) {
+                    statusAlert.style.display = 'block';
+                    statusAlert.className = 'alert alert-info';
+                }
+                if (statusText) statusText.textContent = 'Initializing WhatsApp client...';
                 break;
         }
     }
@@ -245,13 +264,17 @@
         const errorAlert = document.getElementById('errorAlert');
         const errorText = document.getElementById('errorText');
         
-        errorText.textContent = message;
-        errorAlert.style.display = 'block';
+        if (errorText) errorText.textContent = message;
+        if (errorAlert) errorAlert.style.display = 'block';
         
-        // Hide other elements
-        document.getElementById('statusAlert').style.display = 'none';
-        document.getElementById('loadingSpinner').style.display = 'none';
-        document.getElementById('qrCodeDiv').style.display = 'none';
+        // Hide other elements (with null checks)
+        const statusAlert = document.getElementById('statusAlert');
+        const loadingSpinner = document.getElementById('loadingSpinner');
+        const qrCodeDiv = document.getElementById('qrCodeDiv');
+        
+        if (statusAlert) statusAlert.style.display = 'none';
+        if (loadingSpinner) loadingSpinner.style.display = 'none';
+        if (qrCodeDiv) qrCodeDiv.style.display = 'none';
     }
     
     function startTimer() {
@@ -271,15 +294,19 @@
     
     function updateTimerDisplay() {
         const timerElement = document.getElementById('timer');
-        const minutes = Math.floor(timeLeft / 60);
-        const seconds = timeLeft % 60;
-        timerElement.textContent = `${minutes}:${seconds.toString().padStart(2, '0')}`;
+        if (timerElement) {
+            const minutes = Math.floor(timeLeft / 60);
+            const seconds = timeLeft % 60;
+            timerElement.textContent = `${minutes}:${seconds.toString().padStart(2, '0')}`;
+        }
     }
     
     async function refreshQR() {
         const refreshBtn = document.getElementById('refreshBtn');
-        refreshBtn.disabled = true;
-        refreshBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Refreshing...';
+        if (refreshBtn) {
+            refreshBtn.disabled = true;
+            refreshBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Refreshing...';
+        }
         
         try {
             const response = await fetch(`/api/refresh-qr/${sessionId}`, {
@@ -288,10 +315,14 @@
             const data = await response.json();
             
             if (data.success) {
-                // Reset UI
-                document.getElementById('loadingSpinner').style.display = 'block';
-                document.getElementById('qrCodeDiv').style.display = 'none';
-                document.getElementById('errorAlert').style.display = 'none';
+                // Reset UI (with null checks)
+                const loadingSpinner = document.getElementById('loadingSpinner');
+                const qrCodeDiv = document.getElementById('qrCodeDiv');
+                const errorAlert = document.getElementById('errorAlert');
+                
+                if (loadingSpinner) loadingSpinner.style.display = 'block';
+                if (qrCodeDiv) qrCodeDiv.style.display = 'none';
+                if (errorAlert) errorAlert.style.display = 'none';
                 
                 updateStatus('initializing');
                 clearInterval(qrTimer);
@@ -304,21 +335,29 @@
         } catch (error) {
             showError('Failed to refresh QR code: ' + error.message);
         } finally {
-            refreshBtn.disabled = false;
-            refreshBtn.innerHTML = '<i class="bi bi-arrow-clockwise me-2"></i>Refresh QR Code';
+            if (refreshBtn) {
+                refreshBtn.disabled = false;
+                refreshBtn.innerHTML = '<i class="bi bi-arrow-clockwise me-2"></i>Refresh QR Code';
+            }
         }
     }
     
     // Start the process when page loads
     document.addEventListener('DOMContentLoaded', function() {
-        setTimeout(startPolling, 1000);
+        // Initialize Socket.IO connection
+        setTimeout(() => {
+            initializeSocket();
+            startPolling();
+        }, 1000);
     });
     
     // Cleanup on page unload
     window.addEventListener('beforeunload', function() {
         clearInterval(statusCheckInterval);
         clearInterval(qrTimer);
-        socket.disconnect();
+        if (socket && socket.disconnect) {
+            socket.disconnect();
+        }
     });
 </script>
 

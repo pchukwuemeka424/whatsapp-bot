@@ -65,6 +65,41 @@ CREATE TABLE admin_users (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Blocked words for message filtering
+CREATE TABLE blocked_words (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    device_id INT NOT NULL,
+    word VARCHAR(255) NOT NULL,
+    is_exact_match BOOLEAN DEFAULT FALSE,
+    is_case_sensitive BOOLEAN DEFAULT FALSE,
+    action ENUM('block', 'warn', 'replace') DEFAULT 'block',
+    replacement_text VARCHAR(255) NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (device_id) REFERENCES whatsapp_devices(id) ON DELETE CASCADE,
+    INDEX idx_blocked_words_device_id (device_id),
+    INDEX idx_blocked_words_word (word)
+);
+
+-- Warning notifications for blocked word violations
+CREATE TABLE blocked_word_warnings (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    device_id INT NOT NULL,
+    phone_number VARCHAR(20) NOT NULL,
+    blocked_word_id INT NOT NULL,
+    violation_word VARCHAR(255) NOT NULL,
+    action_taken ENUM('block', 'warn', 'replace') NOT NULL,
+    original_message TEXT,
+    processed_message TEXT,
+    warning_sent BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (device_id) REFERENCES whatsapp_devices(id) ON DELETE CASCADE,
+    FOREIGN KEY (blocked_word_id) REFERENCES blocked_words(id) ON DELETE CASCADE,
+    INDEX idx_warnings_device_id (device_id),
+    INDEX idx_warnings_phone (phone_number),
+    INDEX idx_warnings_created (created_at)
+);
+
 -- System settings
 CREATE TABLE system_settings (
     id INT AUTO_INCREMENT PRIMARY KEY,

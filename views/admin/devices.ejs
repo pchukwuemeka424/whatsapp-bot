@@ -1,0 +1,251 @@
+<%- include('../partials/header') %>
+
+<div class="container-fluid">
+    <div class="row">
+        <!-- Admin Sidebar -->
+        <div class="col-md-3 col-lg-2 sidebar">
+            <div class="px-3">
+                <h6 class="text-light mb-3">
+                    <i class="bi bi-shield-check me-2"></i>
+                    Admin: <%= admin.full_name %>
+                </h6>
+                <nav class="nav flex-column">
+                    <a class="nav-link" href="/admin/dashboard">
+                        <i class="bi bi-speedometer2 me-2"></i>
+                        Dashboard
+                    </a>
+                    <a class="nav-link" href="/admin/users">
+                        <i class="bi bi-people me-2"></i>
+                        Users
+                    </a>
+                    <a class="nav-link active" href="/admin/devices">
+                        <i class="bi bi-phone me-2"></i>
+                        Devices
+                    </a>
+                    <a class="nav-link" href="/admin/blocked-words">
+                        <i class="bi bi-shield-x me-2"></i>
+                        Blocked Words
+                    </a>
+                    <a class="nav-link" href="/admin/monitoring">
+                        <i class="bi bi-graph-up me-2"></i>
+                        Monitoring
+                    </a>
+                </nav>
+            </div>
+        </div>
+        
+        <!-- Main Content -->
+        <div class="col-md-9 col-lg-10 main-content">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h1 class="h3 mb-0">
+                    <i class="bi bi-phone me-2"></i>
+                    Devices Management
+                </h1>
+                <div class="btn-group">
+                    <button class="btn btn-outline-primary" onclick="refreshDevices()">
+                        <i class="bi bi-arrow-clockwise me-2"></i>
+                        Refresh
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Devices Table -->
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0">
+                        <i class="bi bi-phone me-2"></i>
+                        All Devices (<%= devices.length %>)
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <% if (devices.length === 0) { %>
+                        <div class="text-center py-5">
+                            <i class="bi bi-phone text-muted" style="font-size: 3rem;"></i>
+                            <h5 class="text-muted mt-3">No devices found</h5>
+                            <p class="text-muted">Devices will appear here once users link their WhatsApp accounts.</p>
+                        </div>
+                    <% } else { %>
+                        <div class="table-responsive">
+                            <table class="table table-hover">
+                                <thead>
+                                    <tr>
+                                        <th>Device</th>
+                                        <th>User</th>
+                                        <th>Phone Number</th>
+                                        <th>Status</th>
+                                        <th>Real-time Status</th>
+                                        <th>Last Seen</th>
+                                        <th>Created</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <% devices.forEach(device => { %>
+                                        <tr>
+                                            <td>
+                                                <div class="d-flex align-items-center">
+                                                    <div class="avatar me-3">
+                                                        <i class="bi bi-phone text-primary" style="font-size: 1.5rem;"></i>
+                                                    </div>
+                                                    <div>
+                                                        <strong><%= device.device_name %></strong>
+                                                        <br>
+                                                        <small class="text-muted">ID: <%= device.id %></small>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <span class="text-muted">
+                                                    <%= device.full_name %>
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <code class="text-muted">
+                                                    <%= device.phone_number || 'N/A' %>
+                                                </code>
+                                            </td>
+                                            <td>
+                                                <span class="badge <%= device.status === 'connected' ? 'bg-success' : device.status === 'pending' ? 'bg-warning' : 'bg-danger' %>">
+                                                    <%= device.status %>
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <span class="badge <%= device.realTimeStatus === 'connected' ? 'bg-success' : device.realTimeStatus === 'connecting' ? 'bg-info' : 'bg-secondary' %>">
+                                                    <%= device.realTimeStatus || 'offline' %>
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <small class="text-muted">
+                                                    <%= device.last_seen ? new Date(device.last_seen).toLocaleString() : 'Never' %>
+                                                </small>
+                                            </td>
+                                            <td>
+                                                <small class="text-muted">
+                                                    <%= device.created_at ? new Date(device.created_at).toLocaleDateString() : 'N/A' %>
+                                                </small>
+                                            </td>
+                                            <td>
+                                                <div class="btn-group btn-group-sm">
+                                                    <a href="/admin/devices/<%= device.id %>" class="btn btn-outline-primary btn-sm" title="View Details">
+                                                        <i class="bi bi-eye"></i>
+                                                    </a>
+                                                    <button class="btn btn-outline-warning btn-sm" 
+                                                            onclick="restartDevice('<%= device.id %>')"
+                                                            title="Restart Device">
+                                                        <i class="bi bi-arrow-clockwise"></i>
+                                                    </button>
+                                                    <button class="btn btn-outline-danger btn-sm" 
+                                                            onclick="disconnectDevice('<%= device.id %>')"
+                                                            title="Disconnect Device">
+                                                        <i class="bi bi-plug"></i>
+                                                    </button>
+                                                    <button class="btn btn-outline-secondary btn-sm" 
+                                                            onclick="deleteDevice('<%= device.id %>')"
+                                                            title="Delete Device">
+                                                        <i class="bi bi-trash"></i>
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    <% }); %>
+                                </tbody>
+                            </table>
+                        </div>
+                    <% } %>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Refresh devices list
+    async function refreshDevices() {
+        try {
+            window.location.reload();
+        } catch (error) {
+            console.error('Error refreshing devices:', error);
+            showToast('Failed to refresh devices', 'error');
+        }
+    }
+    
+    // Restart device
+    async function restartDevice(deviceId) {
+        if (!confirm('Are you sure you want to restart this device?')) {
+            return;
+        }
+        
+        try {
+            const response = await makeRequest(`/admin/api/devices/${deviceId}/restart`, {
+                method: 'POST'
+            });
+            
+            if (response.success) {
+                showToast('Device restart initiated', 'success');
+                setTimeout(() => {
+                    window.location.reload();
+                }, 2000);
+            } else {
+                showToast(response.error || 'Failed to restart device', 'error');
+            }
+        } catch (error) {
+            console.error('Restart device error:', error);
+            showToast(`Failed to restart device: ${error.message}`, 'error');
+        }
+    }
+    
+    // Disconnect device
+    async function disconnectDevice(deviceId) {
+        if (!confirm('Are you sure you want to disconnect this device?')) {
+            return;
+        }
+        
+        try {
+            const response = await makeRequest(`/admin/api/devices/${deviceId}/disconnect`, {
+                method: 'POST'
+            });
+            
+            if (response.success) {
+                showToast('Device disconnected successfully', 'success');
+                setTimeout(() => {
+                    window.location.reload();
+                }, 1000);
+            } else {
+                showToast(response.error || 'Failed to disconnect device', 'error');
+            }
+        } catch (error) {
+            console.error('Disconnect device error:', error);
+            showToast(`Failed to disconnect device: ${error.message}`, 'error');
+        }
+    }
+    
+    // Delete device
+    async function deleteDevice(deviceId) {
+        if (!confirm('Are you sure you want to delete this device? This action cannot be undone.')) {
+            return;
+        }
+        
+        try {
+            const response = await makeRequest(`/admin/api/devices/${deviceId}`, {
+                method: 'DELETE'
+            });
+            
+            if (response.success) {
+                showToast('Device deleted successfully', 'success');
+                setTimeout(() => {
+                    window.location.reload();
+                }, 1000);
+            } else {
+                showToast(response.error || 'Failed to delete device', 'error');
+            }
+        } catch (error) {
+            console.error('Delete device error:', error);
+            showToast(`Failed to delete device: ${error.message}`, 'error');
+        }
+    }
+    
+    // Auto-refresh every 30 seconds
+    setupAutoRefresh(refreshDevices, 30000);
+</script>
+
+<%- include('../partials/footer') %>

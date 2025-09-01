@@ -170,15 +170,6 @@ app.use((err, req, res, next) => {
     });
 });
 
-// Test QR code pages (for debugging)
-app.get('/test-qr', (req, res) => {
-    res.sendFile(path.join(__dirname, 'test-qr.html'));
-});
-
-app.get('/test-qr-simple', (req, res) => {
-    res.sendFile(path.join(__dirname, 'test-qr-simple.html'));
-});
-
 // 404 handler
 app.use((req, res) => {
     res.status(404).render('error', {
