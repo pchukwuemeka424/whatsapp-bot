@@ -83,7 +83,7 @@
                             
                             <!-- Action Buttons -->
                             <div class="text-center mt-4">
-                                <button class="btn btn-outline-primary me-2" onclick="refreshQR()" id="refreshBtn">
+                                <button class="btn btn-outline-primary me-2" id="refreshBtn">
                                     <i class="bi bi-arrow-clockwise me-2"></i>
                                     Refresh QR Code
                                 </button>
@@ -349,6 +349,12 @@
             initializeSocket();
             startPolling();
         }, 1000);
+        
+        // Setup event listener for refresh button (CSP-compliant)
+        const refreshBtn = document.getElementById('refreshBtn');
+        if (refreshBtn) {
+            refreshBtn.addEventListener('click', refreshQR);
+        }
     });
     
     // Cleanup on page unload

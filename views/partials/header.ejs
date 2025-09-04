@@ -10,6 +10,7 @@
     <!-- Bootstrap Icons -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
     <!-- Custom CSS -->
+    <link href="/styles.css" rel="stylesheet">
     <style>
         :root {
             --primary-color: #25D366;
@@ -18,6 +19,34 @@
             --accent-color: #e74c3c;
             --light-bg: #f8f9fa;
             --dark-bg: #2c3e50;
+        }
+        
+        /* Dark mode variables */
+        [data-theme="dark"] {
+            --light-bg: #1a1a1a;
+            --dark-bg: #ffffff;
+            --text-color: #e8eaed;
+            --card-bg: #2d2d2d;
+            --border-color: rgba(255,255,255,0.1);
+        }
+        
+        [data-theme="dark"] body {
+            background-color: var(--light-bg);
+            color: var(--text-color);
+        }
+        
+        [data-theme="dark"] .navbar-custom {
+            background-color: var(--card-bg);
+            border-bottom-color: var(--primary-color);
+        }
+        
+        [data-theme="dark"] .card {
+            background-color: var(--card-bg);
+            border-color: var(--border-color);
+        }
+        
+        [data-theme="dark"] .text-dark {
+            color: var(--text-color) !important;
         }
         
         body {
@@ -294,6 +323,13 @@
             
             <div class="collapse navbar-collapse" id="navbarNav">
                 <ul class="navbar-nav ms-auto">
+                    <!-- Dark Mode Toggle -->
+                    <li class="nav-item">
+                        <button class="btn btn-link nav-link" id="darkModeToggle" title="Toggle Dark Mode">
+                            <i class="bi bi-moon-fill" id="darkModeIcon"></i>
+                        </button>
+                    </li>
+                    
                     <% if (user) { %>
                         <li class="nav-item dropdown">
                             <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown">
@@ -367,3 +403,40 @@
             </div>
         </div>
     </nav>
+
+    <!-- Dark Mode JavaScript -->
+    <script>
+        // Dark mode functionality
+        document.addEventListener('DOMContentLoaded', function() {
+            const darkModeToggle = document.getElementById('darkModeToggle');
+            const darkModeIcon = document.getElementById('darkModeIcon');
+            const body = document.body;
+            
+            // Check for saved theme preference or default to 'light'
+            const currentTheme = localStorage.getItem('theme') || 'light';
+            body.setAttribute('data-theme', currentTheme);
+            
+            // Update icon based on current theme
+            updateDarkModeIcon(currentTheme);
+            
+            // Toggle dark mode
+            darkModeToggle.addEventListener('click', function() {
+                const currentTheme = body.getAttribute('data-theme');
+                const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
+                
+                body.setAttribute('data-theme', newTheme);
+                localStorage.setItem('theme', newTheme);
+                updateDarkModeIcon(newTheme);
+            });
+            
+            function updateDarkModeIcon(theme) {
+                if (theme === 'dark') {
+                    darkModeIcon.className = 'bi bi-sun-fill';
+                    darkModeToggle.title = 'Switch to Light Mode';
+                } else {
+                    darkModeIcon.className = 'bi bi-moon-fill';
+                    darkModeToggle.title = 'Switch to Dark Mode';
+                }
+            }
+        });
+    </script>

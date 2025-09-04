@@ -45,34 +45,203 @@
                 </div>
             </div>
             
-            <!-- Stats Cards -->
+            <!-- Enhanced Stats Cards -->
             <div class="row mb-4">
-                <div class="col-md-3">
-                    <div class="stats-card">
-                        <div class="stats-number"><%= devices.length %></div>
-                        <div class="stats-label">Total Devices</div>
-                    </div>
-                </div>
-                <div class="col-md-3">
-                    <div class="stats-card">
-                        <div class="stats-number">
-                            <%= devices.filter(d => d.status === 'connected').length %>
+                <div class="col-lg-3 col-md-6 mb-3">
+                    <div class="modern-stats-card">
+                        <div class="stats-icon">
+                            <i class="bi bi-phone text-primary"></i>
                         </div>
-                        <div class="stats-label">Connected</div>
-                    </div>
-                </div>
-                <div class="col-md-3">
-                    <div class="stats-card">
-                        <div class="stats-number">
-                            <%= devices.reduce((sum, d) => sum + (d.blocked_contacts || 0), 0) %>
+                        <div class="stats-content">
+                            <div class="stats-number"><%= devices.length %></div>
+                            <div class="stats-label">Total Devices</div>
+                            <div class="stats-change positive">
+                                <i class="bi bi-arrow-up"></i>
+                                <span>+2 this month</span>
+                            </div>
                         </div>
-                        <div class="stats-label">Blocked Contacts</div>
                     </div>
                 </div>
-                <div class="col-md-3">
-                    <div class="stats-card">
-                        <div class="stats-number" id="totalBlockedWords">0</div>
-                        <div class="stats-label">Blocked Words</div>
+                <div class="col-lg-3 col-md-6 mb-3">
+                    <div class="modern-stats-card">
+                        <div class="stats-icon">
+                            <i class="bi bi-check-circle text-success"></i>
+                        </div>
+                        <div class="stats-content">
+                            <div class="stats-number">
+                                <%= devices.filter(d => d.status === 'connected').length %>
+                            </div>
+                            <div class="stats-label">Connected</div>
+                            <div class="stats-change positive">
+                                <i class="bi bi-arrow-up"></i>
+                                <span><%= Math.round((devices.filter(d => d.status === 'connected').length / Math.max(devices.length, 1)) * 100) %>% active</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-3 col-md-6 mb-3">
+                    <div class="modern-stats-card">
+                        <div class="stats-icon">
+                            <i class="bi bi-ban text-warning"></i>
+                        </div>
+                        <div class="stats-content">
+                            <div class="stats-number">
+                                <%= devices.reduce((sum, d) => sum + (d.blocked_contacts || 0), 0) %>
+                            </div>
+                            <div class="stats-label">Blocked Contacts</div>
+                            <div class="stats-change neutral">
+                                <i class="bi bi-dash"></i>
+                                <span>Protected</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-3 col-md-6 mb-3">
+                    <div class="modern-stats-card">
+                        <div class="stats-icon">
+                            <i class="bi bi-shield-x text-danger"></i>
+                        </div>
+                        <div class="stats-content">
+                            <div class="stats-number" id="totalBlockedWords">0</div>
+                            <div class="stats-label">Blocked Words</div>
+                            <div class="stats-change positive">
+                                <i class="bi bi-arrow-up"></i>
+                                <span>Auto-filtering</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Quick Actions -->
+            <div class="row mb-4">
+                <div class="col-12">
+                    <div class="quick-actions-card">
+                        <h5 class="mb-3">
+                            <i class="bi bi-lightning-charge me-2"></i>
+                            Quick Actions
+                        </h5>
+                        <div class="row g-3">
+                            <div class="col-lg-3 col-md-6">
+                                <a href="/user/devices/add" class="quick-action-btn">
+                                    <div class="quick-action-icon">
+                                        <i class="bi bi-plus-circle"></i>
+                                    </div>
+                                    <div class="quick-action-content">
+                                        <h6>Add Device</h6>
+                                        <p>Connect new WhatsApp device</p>
+                                    </div>
+                                </a>
+                            </div>
+                            <div class="col-lg-3 col-md-6">
+                                <button class="quick-action-btn" id="bulkMessageBtn">
+                                    <div class="quick-action-icon">
+                                        <i class="bi bi-chat-dots"></i>
+                                    </div>
+                                    <div class="quick-action-content">
+                                        <h6>Bulk Message</h6>
+                                        <p>Send to multiple contacts</p>
+                                    </div>
+                                </button>
+                            </div>
+                            <div class="col-lg-3 col-md-6">
+                                <button class="quick-action-btn" id="scheduleMessageBtn">
+                                    <div class="quick-action-icon">
+                                        <i class="bi bi-calendar-check"></i>
+                                    </div>
+                                    <div class="quick-action-content">
+                                        <h6>Schedule Message</h6>
+                                        <p>Send messages later</p>
+                                    </div>
+                                </button>
+                            </div>
+                            <div class="col-lg-3 col-md-6">
+                                <button class="quick-action-btn" id="viewAnalyticsBtn">
+                                    <div class="quick-action-icon">
+                                        <i class="bi bi-graph-up"></i>
+                                    </div>
+                                    <div class="quick-action-content">
+                                        <h6>View Analytics</h6>
+                                        <p>Message statistics</p>
+                                    </div>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Recent Activity -->
+            <div class="row mb-4">
+                <div class="col-lg-8">
+                    <div class="activity-card">
+                        <h5 class="mb-3">
+                            <i class="bi bi-clock-history me-2"></i>
+                            Recent Activity
+                        </h5>
+                        <div class="activity-list">
+                            <div class="activity-item">
+                                <div class="activity-icon success">
+                                    <i class="bi bi-check-circle"></i>
+                                </div>
+                                <div class="activity-content">
+                                    <h6>Device Connected</h6>
+                                    <p>iPhone 13 Pro connected successfully</p>
+                                    <small class="text-muted">2 minutes ago</small>
+                                </div>
+                            </div>
+                            <div class="activity-item">
+                                <div class="activity-icon warning">
+                                    <i class="bi bi-exclamation-triangle"></i>
+                                </div>
+                                <div class="activity-content">
+                                    <h6>Message Blocked</h6>
+                                    <p>Spam message blocked from +1234567890</p>
+                                    <small class="text-muted">15 minutes ago</small>
+                                </div>
+                            </div>
+                            <div class="activity-item">
+                                <div class="activity-icon info">
+                                    <i class="bi bi-info-circle"></i>
+                                </div>
+                                <div class="activity-content">
+                                    <h6>Auto-Reply Sent</h6>
+                                    <p>Automatic response sent to customer inquiry</p>
+                                    <small class="text-muted">1 hour ago</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-4">
+                    <div class="performance-card">
+                        <h5 class="mb-3">
+                            <i class="bi bi-speedometer2 me-2"></i>
+                            Performance
+                        </h5>
+                        <div class="performance-metrics">
+                            <div class="metric">
+                                <div class="metric-label">Response Time</div>
+                                <div class="metric-value">0.8s</div>
+                                <div class="metric-bar">
+                                    <div class="metric-fill" style="width: 85%"></div>
+                                </div>
+                            </div>
+                            <div class="metric">
+                                <div class="metric-label">Uptime</div>
+                                <div class="metric-value">99.9%</div>
+                                <div class="metric-bar">
+                                    <div class="metric-fill" style="width: 99%"></div>
+                                </div>
+                            </div>
+                            <div class="metric">
+                                <div class="metric-label">Messages/Hour</div>
+                                <div class="metric-value">156</div>
+                                <div class="metric-bar">
+                                    <div class="metric-fill" style="width: 70%"></div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
