@@ -45,3 +45,6 @@ next-env.d.ts
 /sessions/
 /.wwebjs_auth/
 /.wwebjs_cache/
+
+# supabase CLI cache
+/supabase/.temp/
