@@ -18,7 +18,7 @@
 ### 📱 WhatsApp Device Management
 - **QR Code Device Linking**
   - Real-time QR code generation
-  - WebSocket-based live updates
+  - Live updates via Supabase Realtime subscriptions
   - Auto-refresh and expiration handling
   - Step-by-step linking instructions
 
@@ -92,7 +92,7 @@
   - XSS protection with Helmet
 
 ### 🌐 Real-Time Features
-- **WebSocket Integration**
+- **Supabase Realtime Subscriptions**
   - Real-time QR code updates
   - Live device status changes
   - Instant connection notifications
@@ -113,7 +113,7 @@
   - Session management
   - Error handling
 
-- **Database Layer (MySQL/MariaDB)**
+- **Database Layer (Supabase Postgres)**
   - Normalized database schema
   - Optimized queries with indexes
   - Connection pooling

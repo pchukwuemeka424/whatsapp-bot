@@ -38,75 +38,70 @@ A comprehensive multi-user WhatsApp device management system with QR code authen
 
 ## 🛠️ Tech Stack
 
-- **Backend**: Node.js, Express.js
-- **Frontend**: EJS templates, Bootstrap 5
-- **Database**: MySQL/MariaDB
+- **App**: Next.js (App Router) with a custom Node server (`server.ts`)
+- **Database**: Supabase (Postgres)
+- **Real-time updates**: Supabase Realtime (`postgres_changes` subscriptions, secured by RLS)
+- **Auth**: Auth.js credentials provider, bcrypt password hashes
 - **WhatsApp Integration**: whatsapp-web.js
-- **Real-time Communication**: Socket.IO
-- **Security**: Helmet, bcrypt, express-session
 - **QR Code Generation**: qrcode
 
 ## 📋 Prerequisites
 
-- Node.js 14.x or higher
-- MySQL 5.7+ or MariaDB 10.3+
-- npm or yarn package manager
+- Node.js 20.9 or higher
+- A Supabase project (hosted or `supabase start` locally)
 
 ## 🚀 Quick Start
 
 ### 1. Installation
 
 ```bash
-# Clone the repository
 git clone <repository-url>
 cd whatsapp-bot
-
-# Install dependencies
 npm install
 ```
 
 ### 2. Configuration
 
 ```bash
-# Copy and edit configuration file
-cp config.env.example config.env
-
-# Edit config.env with your settings
-nano config.env
+cp .env.example .env
 ```
 
-**Required Configuration:**
-```env
-# Database Configuration
-DB_HOST=localhost
-DB_USER=root
-DB_PASSWORD=your_password
-DB_NAME=whatsapp_bot_manager
+Fill in `.env`. From the Supabase dashboard you need:
 
-# Session Configuration
-SESSION_SECRET=your_super_secret_session_key_here
+| Variable | Where to find it |
+| --- | --- |
+| `SUPABASE_URL` | Project Settings > API > Project URL |
+| `SUPABASE_ANON_KEY` | Project Settings > API Keys > `anon` (public) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Project Settings > API Keys > `service_role` (server only) |
+| `SUPABASE_JWT_SECRET` | Project Settings > JWT Keys > Legacy JWT secret |
 
-# Server Configuration
-PORT=3000
-NODE_ENV=development
-
-# Admin Configuration
-ADMIN_USERNAME=admin
-ADMIN_PASSWORD=admin123
-```
+Also set `AUTH_SECRET` (`openssl rand -base64 32`) and `ADMIN_EMAIL` / `ADMIN_PASSWORD` for the first super admin.
 
 ### 3. Database Setup
 
+Apply the schema in `supabase/migrations/` to your project, either with the Supabase CLI:
+
 ```bash
-# Run the setup script
-npm run setup
+npx supabase link --project-ref <your-project-ref>
+npx supabase db push
 ```
 
-This will:
-- Create the database and tables
-- Set up the admin user
-- Create necessary directories
-- Verify the configuration
+or by pasting `supabase/migrations/20261225000000_init.sql` into the Supabase SQL editor. The migration creates
+the tables, views and RPC functions, enables RLS, and adds `devices`, `warnings` and `message_logs` to the
+`supabase_realtime` publication.
+
+Then create the super admin:
+
+```bash
+npm run seed
+```
+
+### How live updates work
+
+The server writes every device status and QR code change to the `devices` table. Browsers fetch a short-lived
+Supabase JWT from `/api/realtime/token` (its `sub` is the user id and `app_role` the user's role) and subscribe to
+`postgres_changes`. RLS policies make sure users only receive events for their own devices, while admins receive
+everything. The service role key never leaves the server.
 
 ### 4. Start the Server
 
