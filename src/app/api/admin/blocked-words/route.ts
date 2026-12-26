@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { audit, pagination, parseBody, requireAdmin, route } from "@/lib/api";
 import { camelize } from "@/lib/case";
-import { db, ilikePattern, unwrapRow } from "@/lib/db";
+import { db, ilikePattern, searchQuery, unwrapRow } from "@/lib/db";
 import { pageRange, toPage } from "@/lib/services/logs";
 import { getBlockedWordStats } from "@/lib/services/stats";
 import { blockedWordSchema } from "@/lib/validation";
@@ -19,7 +19,7 @@ export const GET = route(async (request) => {
   if (scope === "device") query = query.not("device_id", "is", null);
   const action = search.get("action");
   if (FILTER_ACTIONS.includes(action as never)) query = query.eq("action", action as string);
-  const q = search.get("q");
+  const q = searchQuery(search.get("q"));
   if (q) query = query.ilike("word", ilikePattern(q));
 
   const result = await query.order("created_at", { ascending: false }).range(...pageRange(page));

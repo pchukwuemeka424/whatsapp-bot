@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { pagination, requireAdmin, route } from "@/lib/api";
-import { db, orIlike } from "@/lib/db";
+import { db, orIlike, searchQuery } from "@/lib/db";
 import { listMessages, listWarnings, pageRange, toPage } from "@/lib/services/logs";
 import { TABLES, type AuditLog } from "@/models";
 
@@ -9,7 +9,7 @@ export const GET = route(async (request) => {
   await requireAdmin();
   const page = pagination(request);
   const search = request.nextUrl.searchParams;
-  const q = search.get("q");
+  const q = searchQuery(search.get("q"));
 
   switch (search.get("type")) {
     case "warnings":

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { HttpError, enforceRateLimit, getAccessibleDevice, pagination, parseBody, requireUser, route } from "@/lib/api";
 import { listMessages } from "@/lib/services/logs";
 import { sendMessageSchema } from "@/lib/validation";
-import { getEngine } from "@/lib/whatsapp/runtime";
+import { EngineUnavailableError, getEngine } from "@/lib/whatsapp/runtime";
 
 export const GET = route(async (request, { params }: RouteContext<"/api/devices/[id]/messages">) => {
   const user = await requireUser();
@@ -26,6 +26,7 @@ export const POST = route(async (request, { params }: RouteContext<"/api/devices
   try {
     await getEngine().sendMessage(device.sessionId, to, message);
   } catch (error) {
+    if (error instanceof HttpError || error instanceof EngineUnavailableError) throw error;
     throw new HttpError(400, error instanceof Error ? error.message : "Failed to send message");
   }
   return NextResponse.json({ success: true });

@@ -3,6 +3,7 @@ import { isValidPhone, normalizePhone } from "./phone";
 import {
   blockedWordSchema,
   firstIssue,
+  loginSchema,
   registerSchema,
   sendMessageSchema,
   settingsSchema,
@@ -52,6 +53,13 @@ describe("registerSchema", () => {
   it("rejects short passwords", () => {
     const result = registerSchema.safeParse({ ...valid, password: "short", confirmPassword: "short" });
     expect(result.success).toBe(false);
+  });
+});
+
+describe("loginSchema", () => {
+  it("rejects oversized identifiers and passwords", () => {
+    expect(loginSchema.safeParse({ identifier: "a".repeat(101), password: "secret123" }).success).toBe(false);
+    expect(loginSchema.safeParse({ identifier: "admin", password: "x".repeat(129) }).success).toBe(false);
   });
 });
 

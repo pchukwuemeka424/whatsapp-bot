@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { pagination, requireAdmin, route } from "@/lib/api";
-import { orIlike, db } from "@/lib/db";
+import { db, orIlike, searchQuery } from "@/lib/db";
 import { pageRange, toPage } from "@/lib/services/logs";
 import { ROLES, type User } from "@/models";
 
@@ -12,7 +12,7 @@ export const GET = route(async (request) => {
   const search = request.nextUrl.searchParams;
 
   let query = db().from("wa_users_with_device_counts").select("*", { count: "exact" });
-  const q = search.get("q");
+  const q = searchQuery(search.get("q"));
   if (q) query = query.or(orIlike(["username", "email", "full_name"], q));
   const role = search.get("role");
   if (ROLES.includes(role as never)) query = query.eq("role", role as string);

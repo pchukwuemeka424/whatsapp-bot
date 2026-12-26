@@ -38,8 +38,8 @@ export const registerSchema = z
   });
 
 export const loginSchema = z.object({
-  identifier: z.string().trim().toLowerCase().min(1, "Email or username is required"),
-  password: z.string().min(1, "Password is required"),
+  identifier: z.string().trim().toLowerCase().min(1, "Email or username is required").max(100),
+  password: z.string().min(1, "Password is required").max(128),
 });
 
 export const profileSchema = z.object({
@@ -150,7 +150,7 @@ export const onboardingSchema = z.object({
 });
 
 export const blocklistImportSchema = z.object({
-  csv: z.string().min(1, "Paste or upload a CSV"),
+  csv: z.string().min(1, "Paste or upload a CSV").max(400_000, "CSV is too large"),
   isExcluded: z.boolean().optional().default(false),
   commit: z.boolean().optional().default(false),
 });

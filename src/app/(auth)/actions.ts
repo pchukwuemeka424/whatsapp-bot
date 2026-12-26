@@ -4,7 +4,7 @@ import bcrypt from "bcryptjs";
 import { AuthError } from "next-auth";
 import { headers } from "next/headers";
 import { signIn, signOut } from "@/auth";
-import { db, unwrap } from "@/lib/db";
+import { db, orEq, unwrap } from "@/lib/db";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { connectPathForUser } from "@/lib/services/onboarding";
 import { getSettings } from "@/lib/settings";
@@ -51,7 +51,10 @@ export async function registerAction(_prev: AuthFormState, formData: FormData): 
   const { username, email, fullName, password } = parsed.data;
 
   const [existing, passwordHash] = await Promise.all([
-    db().from(TABLES.users).select("email, username").or(`email.eq."${email}",username.eq."${username}"`),
+    db()
+      .from(TABLES.users)
+      .select("email, username")
+      .or(orEq([{ column: "email", value: email }, { column: "username", value: username }])),
     bcrypt.hash(password, 12),
   ]);
   const taken = unwrap(existing) as { email: string; username: string }[];

@@ -18,11 +18,20 @@ export function DashboardAnalytics({ scope }: { scope?: "all" }) {
 
   useEffect(() => {
     const query = scope === "all" ? `?days=${days}&scope=all` : `?days=${days}`;
-    setLoading(true);
+    let cancelled = false;
     apiFetch<{ series: SeriesPoint[] }>(`/api/analytics${query}`)
-      .then((data) => setSeries(data.series))
-      .catch(() => setSeries([]))
-      .finally(() => setLoading(false));
+      .then((data) => {
+        if (!cancelled) setSeries(data.series);
+      })
+      .catch(() => {
+        if (!cancelled) setSeries([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [scope, days]);
 
   return (
@@ -36,7 +45,10 @@ export function DashboardAnalytics({ scope }: { scope?: "all" }) {
           <Calendar className="size-3.5" />
           <select
             value={days}
-            onChange={(event) => setDays(Number(event.target.value))}
+            onChange={(event) => {
+              setDays(Number(event.target.value));
+              setLoading(true);
+            }}
             className="bg-transparent text-foreground outline-none"
             aria-label="Traffic range"
           >

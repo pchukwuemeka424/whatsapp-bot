@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import QRCode from "qrcode";
 import { Client, LocalAuth, WAState, type Message } from "whatsapp-web.js";
-import { db, unwrap } from "@/lib/db";
+import { db, unwrap, uuidInList } from "@/lib/db";
 import { env } from "@/lib/env";
 import { logger as rootLogger } from "@/lib/logger";
 import { normalizePhone } from "@/lib/phone";
@@ -25,6 +25,28 @@ const MAX_RECONNECT_ATTEMPTS = 5;
 const RECONNECT_BASE_DELAY_MS = 5_000;
 const RECONCILE_INTERVAL_MS = 60_000;
 const STARTUP_STAGGER_MS = 2_000;
+const CONTACT_LOOKUP_TIMEOUT_MS = 3_000;
+const CATCH_UP_LOOKBACK_MS = 30_000;
+const CATCH_UP_INTERVAL_MS = process.platform === "android" ? 12_000 : 20_000;
+const MAX_PROCESSED_IDS = 2_000;
+
+const CHROMIUM_LOCK_FILES = ["SingletonLock", "SingletonCookie", "SingletonSocket"] as const;
+
+function puppeteerArgs(): string[] {
+  const args = ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--no-first-run", "--disable-gpu"];
+  // Termux Chromium crashes in the default multi-process/zygote model.
+  if (process.platform === "android") {
+    args.push(
+      "--single-process",
+      "--no-zygote",
+      "--enable-features=NetworkServiceInProcess",
+      // Phone-number pairing crashes Termux Chromium unless WebGL is off.
+      "--disable-webgl",
+      "--disable-3d-apis",
+    );
+  }
+  return args;
+}
 
 const IGNORED_TYPES = new Set([
   "e2e_notification",
@@ -70,6 +92,19 @@ interface ClientEntry {
   pushName: string | null;
   startedAt: Date;
   stopping: boolean;
+  processedIds: Set<string>;
+  inflightIds: Set<string>;
+  catchUpTimer: NodeJS.Timeout | null;
+  catchUpRunning: boolean;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return Promise.race([
+    promise,
+    new Promise<null>((resolve) => {
+      setTimeout(() => resolve(null), ms);
+    }),
+  ]);
 }
 
 export function mapMessageType(type: string): MessageType {
@@ -105,6 +140,7 @@ export class WhatsAppEngine {
   /** Restores devices that were connected before the last shutdown and starts the health check loop. */
   async bootstrap() {
     await fs.mkdir(this.sessionsPath, { recursive: true });
+    await this.clearAllStaleChromiumLocks();
 
     // No clients exist yet, so any "live" status or QR code in the DB is stale.
     unwrap(
@@ -140,6 +176,7 @@ export class WhatsAppEngine {
     if (!device) throw new Error("Device not found");
 
     this.clearReconnectTimer(sessionId);
+    await this.clearStaleChromiumLocks(sessionId);
 
     const client = new Client({
       authStrategy: new LocalAuth({ clientId: sessionId, dataPath: this.sessionsPath }),
@@ -148,10 +185,13 @@ export class WhatsAppEngine {
       ...(options?.phoneNumber
         ? { pairWithPhoneNumber: { phoneNumber: normalizePhone(options.phoneNumber), showNotification: true } }
         : {}),
+      // Termux Chromium is slower to reach WhatsApp Web's unpaired state.
+      authTimeoutMs: process.platform === "android" ? 120_000 : 30_000,
       puppeteer: {
         headless: true,
+        dumpio: false,
         executablePath: env.PUPPETEER_EXECUTABLE_PATH,
-        args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--no-first-run", "--disable-gpu"],
+        args: puppeteerArgs(),
       },
     });
 
@@ -167,17 +207,27 @@ export class WhatsAppEngine {
       pushName: device.pushName ?? null,
       startedAt: new Date(),
       stopping: false,
+      processedIds: new Set(),
+      inflightIds: new Set(),
+      catchUpTimer: null,
+      catchUpRunning: false,
     };
     this.clients.set(sessionId, entry);
     this.registerListeners(sessionId, entry);
     await this.setStatus(sessionId, "initializing");
 
     client.initialize().catch(async (error: unknown) => {
+      if (entry.pairingCode || entry.status === "pending" || entry.status === "connected") {
+        logger.warn({ err: error, sessionId }, "Initialize settled after pairing started");
+        return;
+      }
       logger.error({ err: error, sessionId }, "Client failed to initialize");
       await this.teardown(sessionId);
       // A never-linked profile holds no auth worth keeping and may be corrupt, which would
       // make every retry hang; start the next attempt from a clean profile.
-      if (!entry.phoneNumber) await this.removeSessionData(sessionId);
+      // Android cannot reuse a copied desktop Chromium profile, and a failed launch leaves
+      // a half-written profile that keeps timing out.
+      if (!entry.phoneNumber || process.platform === "android") await this.removeSessionData(sessionId);
       await this.persistStatus(entry.deviceId, "error");
     });
 
@@ -260,6 +310,26 @@ export class WhatsAppEngine {
     await fs.rm(path.join(this.sessionsPath, `session-${sessionId}`), { recursive: true, force: true });
   }
 
+  /**
+   * Chromium refuses to open a profile whose SingletonLock came from another host.
+   * Copied session folders keep those locks, so drop them before launch.
+   */
+  private async clearStaleChromiumLocks(sessionId: string) {
+    const profileDir = path.join(this.sessionsPath, `session-${sessionId}`);
+    await Promise.all(
+      CHROMIUM_LOCK_FILES.map((name) => fs.rm(path.join(profileDir, name), { force: true, recursive: true })),
+    );
+  }
+
+  private async clearAllStaleChromiumLocks() {
+    const entries = await fs.readdir(this.sessionsPath, { withFileTypes: true }).catch(() => []);
+    await Promise.all(
+      entries
+        .filter((entry) => entry.isDirectory() && entry.name.startsWith("session-"))
+        .map((entry) => this.clearStaleChromiumLocks(entry.name.slice("session-".length))),
+    );
+  }
+
   /** Deletes auth folders that no longer belong to any device. */
   async cleanupOrphanedSessions(): Promise<string[]> {
     const rows = unwrap(await db().from(TABLES.devices).select("session_id")) as { session_id: string }[];
@@ -286,6 +356,7 @@ export class WhatsAppEngine {
     await Promise.allSettled(
       [...this.clients.values()].map((entry) => {
         entry.stopping = true;
+        this.stopCatchUp(entry);
         return entry.client.destroy();
       }),
     );
@@ -323,6 +394,8 @@ export class WhatsAppEngine {
         last_seen: new Date().toISOString(),
       });
       logger.info({ sessionId, pushName: entry.pushName }, "WhatsApp client ready");
+      this.startCatchUp(sessionId, entry);
+      void this.catchUpRecent(sessionId, entry);
     });
 
     client.on("auth_failure", async (message: string) => {
@@ -346,129 +419,224 @@ export class WhatsAppEngine {
       if (wasConnected && !loggedOut) this.scheduleReconnect(sessionId);
     });
 
-    client.on("message", (message: Message) => {
+    const onIncoming = (message: Message) => {
       this.handleIncoming(sessionId, entry, message).catch((error) =>
         logger.error({ err: error, sessionId }, "Failed to process incoming message"),
       );
-    });
+    };
+
+    client.on("message", onIncoming);
 
     client.on("message_create", (message: Message) => {
-      if (!message.fromMe) return;
-      this.logOutgoing(entry, message).catch((error) =>
-        logger.error({ err: error, sessionId }, "Failed to log outgoing message"),
-      );
+      if (message.fromMe) {
+        this.logOutgoing(entry, message).catch((error) =>
+          logger.error({ err: error, sessionId }, "Failed to log outgoing message"),
+        );
+        return;
+      }
+      // Some WhatsApp Web builds emit message_create without a matching message event.
+      onIncoming(message);
     });
   }
 
-  private async handleIncoming(sessionId: string, entry: ClientEntry, message: Message) {
-    if (message.from === "status@broadcast" || message.isStatus || IGNORED_TYPES.has(message.type)) return;
+  private messageKey(message: Message): string | null {
+    return message.id?._serialized || null;
+  }
 
-    const contact = await message.getContact().catch(() => null);
-    const sender = normalizePhone(contact?.number || message.author || message.from);
-    const receiver = normalizePhone(message.to);
-    const type = mapMessageType(message.type);
-    const body = message.body ?? "";
+  private rememberProcessed(entry: ClientEntry, key: string) {
+    entry.processedIds.add(key);
+    if (entry.processedIds.size <= MAX_PROCESSED_IDS) return;
+    const oldest = entry.processedIds.values().next().value;
+    if (oldest) entry.processedIds.delete(oldest);
+  }
 
-    const blocked = unwrap(
-      await db()
-        .from(TABLES.blocklist)
-        .select("id")
-        .eq("device_id", entry.deviceId)
-        .eq("phone_number", sender)
-        .eq("is_excluded", false)
-        .maybeSingle(),
+  private async resolveSender(message: Message): Promise<string> {
+    const fallback = normalizePhone(message.author || message.from);
+    const contact = await withTimeout(
+      message.getContact().catch(() => null),
+      CONTACT_LOOKUP_TIMEOUT_MS,
     );
-    if (blocked) {
-      logger.debug({ sessionId, sender }, "Ignored message from blocked contact");
-      return;
+    const fromContact = contact?.number ? normalizePhone(contact.number) : "";
+    return fromContact || fallback;
+  }
+
+  private startCatchUp(sessionId: string, entry: ClientEntry) {
+    this.stopCatchUp(entry);
+    entry.catchUpTimer = setInterval(() => {
+      void this.catchUpRecent(sessionId, entry);
+    }, CATCH_UP_INTERVAL_MS);
+    entry.catchUpTimer.unref();
+  }
+
+  private stopCatchUp(entry: ClientEntry) {
+    if (!entry.catchUpTimer) return;
+    clearInterval(entry.catchUpTimer);
+    entry.catchUpTimer = null;
+  }
+
+  /** Picks up inbound messages that arrived before ready or whose live events never fired. */
+  private async catchUpRecent(sessionId: string, entry: ClientEntry) {
+    if (entry.status !== "connected" || entry.stopping || entry.catchUpRunning) return;
+    entry.catchUpRunning = true;
+    try {
+      const page = entry.client.pupPage;
+      if (!page) return;
+      const cutoff = Math.floor((entry.startedAt.getTime() - CATCH_UP_LOOKBACK_MS) / 1000);
+      const ids = await withTimeout(
+        page.evaluate((cutoffTs: number) => {
+          const runtime = window as unknown as {
+            require: (name: string) => { Msg: { getModelsArray: () => Array<{ id?: { fromMe?: boolean; _serialized?: string; $1?: string }; t?: number; type?: string }> } };
+          };
+          const msgs = runtime.require("WAWebCollections").Msg.getModelsArray() || [];
+          return msgs
+            .filter((msg) => !msg.id?.fromMe && (msg.t ?? 0) >= cutoffTs && msg.type !== "ciphertext")
+            .sort((a, b) => (a.t ?? 0) - (b.t ?? 0))
+            .slice(-40)
+            .map((msg) => msg.id?._serialized || msg.id?.$1 || "")
+            .filter(Boolean);
+        }, cutoff),
+        8_000,
+      );
+      if (!ids) {
+        logger.warn({ sessionId }, "Recent message catch-up timed out reading messages");
+        return;
+      }
+      for (const id of ids) {
+        if (entry.processedIds.has(id) || entry.inflightIds.has(id)) continue;
+        const message = await withTimeout(entry.client.getMessageById(id), 5_000);
+        if (!message || message.fromMe) continue;
+        await this.handleIncoming(sessionId, entry, message);
+      }
+    } catch (error) {
+      logger.warn({ err: error, sessionId }, "Recent message catch-up failed");
+    } finally {
+      entry.catchUpRunning = false;
+    }
+  }
+
+  private async handleIncoming(sessionId: string, entry: ClientEntry, message: Message) {
+    const key = this.messageKey(message);
+    if (key) {
+      if (entry.processedIds.has(key) || entry.inflightIds.has(key)) return;
+      entry.inflightIds.add(key);
     }
 
-    const [settings, device, rules] = await Promise.all([
-      getSettings(),
-      getDeviceById(entry.deviceId),
-      loadRules(entry.deviceId),
-    ]);
-    if (!device) return;
+    try {
+      if (message.from === "status@broadcast" || message.isStatus || IGNORED_TYPES.has(message.type)) {
+        if (key) this.rememberProcessed(entry, key);
+        return;
+      }
 
-    const result = applyFilter(rules, body);
-    const vars = (word: string) => ({ word, time: new Date().toLocaleString() });
-    const logContent = body || `[${type}]`;
-    let flag: MessageFlag | null = null;
+      const sender = await this.resolveSender(message);
+      const receiver = normalizePhone(message.to);
+      const type = mapMessageType(message.type);
+      const body = message.body ?? "";
 
-    if (result.blockedBy) {
-      flag = "blocked";
-      const notified = await this.notify(
-        entry,
-        message.from,
-        renderTemplate(device.blockTemplate || settings.blockTemplate, vars(result.blockedBy.word)),
+      const blocked = unwrap(
+        await db()
+          .from(TABLES.blocklist)
+          .select("id")
+          .eq("device_id", entry.deviceId)
+          .eq("phone_number", sender)
+          .eq("is_excluded", false)
+          .maybeSingle(),
       );
-      await this.insert(TABLES.warnings, {
-        device_id: entry.deviceId,
-        phone_number: sender,
-        blocked_word_id: result.blockedBy.id,
-        word: result.blockedBy.word,
-        action: "block",
-        original_message: body,
-        processed_message: null,
-        notified,
-      });
-      void notifyFilterDigest(entry.deviceId, result.blockedBy.word);
-    } else {
-      if (result.warnings.length > 0) {
-        flag = "warned";
-        const words = result.warnings.map((rule) => rule.word).join('", "');
+      if (blocked) {
+        logger.debug({ sessionId, sender }, "Ignored message from blocked contact");
+        if (key) this.rememberProcessed(entry, key);
+        return;
+      }
+
+      const [settings, device, rules] = await Promise.all([
+        getSettings(),
+        getDeviceById(entry.deviceId),
+        loadRules(entry.deviceId),
+      ]);
+      if (!device) return;
+
+      const result = applyFilter(rules, body);
+      const vars = (word: string) => ({ word, time: new Date().toLocaleString() });
+      const logContent = body || `[${type}]`;
+      let flag: MessageFlag | null = null;
+
+      if (result.blockedBy) {
+        flag = "blocked";
         const notified = await this.notify(
           entry,
           message.from,
-          renderTemplate(device.warnTemplate || settings.warnTemplate, vars(words)),
+          renderTemplate(device.blockTemplate || settings.blockTemplate, vars(result.blockedBy.word)),
         );
-        await this.insert(
-          TABLES.warnings,
-          result.warnings.map((rule) => ({
-            device_id: entry.deviceId,
-            phone_number: sender,
-            blocked_word_id: rule.id,
-            word: rule.word,
-            action: "warn",
-            original_message: body,
-            processed_message: body,
-            notified,
-          })),
-        );
-        void notifyFilterDigest(entry.deviceId, result.warnings[0]?.word ?? "filtered");
+        await this.insert(TABLES.warnings, {
+          device_id: entry.deviceId,
+          phone_number: sender,
+          blocked_word_id: result.blockedBy.id,
+          word: result.blockedBy.word,
+          action: "block",
+          original_message: body,
+          processed_message: null,
+          notified,
+        });
+        void notifyFilterDigest(entry.deviceId, result.blockedBy.word);
+      } else {
+        if (result.warnings.length > 0) {
+          flag = "warned";
+          const words = result.warnings.map((rule) => rule.word).join('", "');
+          const notified = await this.notify(
+            entry,
+            message.from,
+            renderTemplate(device.warnTemplate || settings.warnTemplate, vars(words)),
+          );
+          await this.insert(
+            TABLES.warnings,
+            result.warnings.map((rule) => ({
+              device_id: entry.deviceId,
+              phone_number: sender,
+              blocked_word_id: rule.id,
+              word: rule.word,
+              action: "warn",
+              original_message: body,
+              processed_message: body,
+              notified,
+            })),
+          );
+          void notifyFilterDigest(entry.deviceId, result.warnings[0]?.word ?? "filtered");
+        }
+        if (result.replacements.length > 0) {
+          flag ??= "filtered";
+          await this.insert(
+            TABLES.warnings,
+            result.replacements.map((rule) => ({
+              device_id: entry.deviceId,
+              phone_number: sender,
+              blocked_word_id: rule.id,
+              word: rule.word,
+              action: "replace",
+              original_message: body,
+              processed_message: result.processedText,
+              notified: false,
+            })),
+          );
+        }
       }
-      if (result.replacements.length > 0) {
-        flag ??= "filtered";
-        await this.insert(
-          TABLES.warnings,
-          result.replacements.map((rule) => ({
-            device_id: entry.deviceId,
-            phone_number: sender,
-            blocked_word_id: rule.id,
-            word: rule.word,
-            action: "replace",
-            original_message: body,
-            processed_message: result.processedText,
-            notified: false,
-          })),
-        );
+
+      if (settings.messageLogging) {
+        await this.insert(TABLES.messageLogs, {
+          device_id: entry.deviceId,
+          direction: "in",
+          from: sender,
+          to: receiver,
+          type,
+          content: result.blockedBy ? logContent : result.processedText || logContent,
+          flag,
+        });
       }
-    }
 
-    if (settings.messageLogging) {
-      await this.insert(TABLES.messageLogs, {
-        device_id: entry.deviceId,
-        direction: "in",
-        from: sender,
-        to: receiver,
-        type,
-        content: result.blockedBy ? logContent : result.processedText || logContent,
-        flag,
-      });
-    }
-
-    if (flag) {
-      logger.info({ sessionId, sender, flag, words: result.violations.map((r) => r.word) }, "Message filtered");
+      if (flag) {
+        logger.info({ sessionId, sender, flag, words: result.violations.map((r) => r.word) }, "Message filtered");
+      }
+      if (key) this.rememberProcessed(entry, key);
+    } finally {
+      if (key) entry.inflightIds.delete(key);
     }
   }
 
@@ -519,8 +687,7 @@ export class WhatsAppEngine {
       .from(TABLES.devices)
       .update({ status: "disconnected", qr: null, pairing_code: null })
       .in("status", ["initializing", "pending", "connected"]);
-    // Session ids are UUIDs, so they are safe to inline in the PostgREST list syntax.
-    if (keep.length > 0) stale = stale.not("session_id", "in", `(${keep.join(",")})`);
+    if (keep.length > 0) stale = stale.not("session_id", "in", uuidInList(keep));
     unwrap(await stale);
   }
 
@@ -556,6 +723,7 @@ export class WhatsAppEngine {
     const entry = this.clients.get(sessionId);
     if (!entry) return;
     this.clients.delete(sessionId);
+    this.stopCatchUp(entry);
     entry.client.removeAllListeners();
     await entry.client.destroy().catch(() => undefined);
   }

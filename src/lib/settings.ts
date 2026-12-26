@@ -3,9 +3,9 @@ import { env } from "./env";
 import { DEFAULT_LOG_RETENTION_DAYS, TABLES } from "@/models";
 
 export const DEFAULT_WARN_TEMPLATE =
-  'The recipient has forbidden the use of such words ("{word}"). Please do not resend this message.';
+  'Message received\n\nThis conversation does not allow the term "{word}". Please avoid using it in future messages.\n\nTime: {time}';
 export const DEFAULT_BLOCK_TEMPLATE =
-  '🚫 MESSAGE BLOCKED\n\nYour message was blocked due to inappropriate content ("{word}").\n\n⏰ Time: {time}\n\nPlease review your message and send appropriate content only.';
+  'Warning\n\nPlease be advised that messages containing "{word}" are not permitted in this conversation.\n\nTime: {time}\n\nKindly refrain from using this language in future messages.';
 
 export interface AppSettings {
   maxDevicesPerUser: number;

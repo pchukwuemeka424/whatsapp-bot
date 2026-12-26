@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdmin, route } from "@/lib/api";
-import { isUuid } from "@/lib/db";
+import { isUuid, searchQuery } from "@/lib/db";
 import { listActivity } from "@/lib/services/activity";
 
 const DEFAULT_LIMIT = 25;
@@ -20,7 +20,7 @@ export const GET = route(async (request) => {
     isAdmin: true,
     ownerId: ownerId && isUuid(ownerId) ? ownerId : null,
     kind: params.get("kind"),
-    q: params.get("q"),
+    q: searchQuery(params.get("q")),
     limit,
     offset,
     deviceBase: "/admin/devices",

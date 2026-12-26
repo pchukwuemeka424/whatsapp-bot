@@ -4,6 +4,7 @@ import { db, isUniqueViolation, isUuid } from "./db";
 import { logger } from "./logger";
 import { checkRateLimit } from "./rate-limit";
 import { getCurrentUser, type CurrentUser } from "./session";
+import { EngineUnavailableError } from "@/lib/whatsapp/runtime";
 import { getDeviceById, isAdminRole, TABLES, type Device } from "@/models";
 
 export class HttpError extends Error {
@@ -17,34 +18,78 @@ export class HttpError extends Error {
 
 type Handler<C> = (request: NextRequest, context: C) => Promise<Response>;
 
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const MAX_BODY_BYTES = 512_000;
+
+function requestHost(request: NextRequest): string {
+  return request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || request.headers.get("host") || request.nextUrl.host;
+}
+
+/** Rejects browser cross-origin mutations. SameSite cookies already block most CSRF; this is defense in depth. */
+export function assertSameOrigin(request: NextRequest) {
+  if (!MUTATING_METHODS.has(request.method)) return;
+  const origin = request.headers.get("origin");
+  if (!origin) {
+    if (request.headers.get("sec-fetch-site") === "cross-site") {
+      throw new HttpError(403, "Cross-origin request blocked");
+    }
+    return;
+  }
+  let originHost: string;
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    throw new HttpError(403, "Invalid request origin");
+  }
+  if (originHost !== requestHost(request)) throw new HttpError(403, "Cross-origin request blocked");
+}
+
 /** Wraps a route handler with uniform JSON error responses. */
 export function route<C>(handler: Handler<C>): Handler<C> {
   return async (request, context) => {
     try {
-      return await handler(request, context);
+      assertSameOrigin(request);
+      const response = await handler(request, context);
+      if (!response.headers.has("Cache-Control")) response.headers.set("Cache-Control", "no-store");
+      return response;
     } catch (error) {
       if (error instanceof HttpError) {
-        return NextResponse.json({ error: error.message }, { status: error.status });
+        return NextResponse.json({ error: error.message }, { status: error.status, headers: { "Cache-Control": "no-store" } });
+      }
+      if (error instanceof EngineUnavailableError) {
+        return NextResponse.json({ error: error.message }, { status: error.status, headers: { "Cache-Control": "no-store" } });
       }
       if (error instanceof ZodError) {
         return NextResponse.json(
           { error: error.issues[0]?.message ?? "Invalid input", issues: error.issues },
-          { status: 400 },
+          { status: 400, headers: { "Cache-Control": "no-store" } },
         );
       }
       if (isUniqueViolation(error)) {
-        return NextResponse.json({ error: "This entry already exists" }, { status: 409 });
+        return NextResponse.json(
+          { error: "This entry already exists" },
+          { status: 409, headers: { "Cache-Control": "no-store" } },
+        );
       }
       logger.error({ err: error, path: request.nextUrl.pathname }, "Unhandled API error");
-      return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+      return NextResponse.json({ error: "Internal server error" }, { status: 500, headers: { "Cache-Control": "no-store" } });
     }
   };
 }
 
 export async function parseBody<T>(request: NextRequest, schema: ZodType<T>): Promise<T> {
-  const body = await request.json().catch(() => {
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+    throw new HttpError(413, "Request body is too large");
+  }
+  const raw = await request.text();
+  if (raw.length > MAX_BODY_BYTES) throw new HttpError(413, "Request body is too large");
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
     throw new HttpError(400, "Request body must be valid JSON");
-  });
+  }
   return schema.parse(body);
 }
 

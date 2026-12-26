@@ -1,6 +1,6 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { camelizeAll } from "@/lib/case";
-import { db, orIlike, unwrap } from "@/lib/db";
+import { db, isUuid, orIlike, searchQuery, unwrap } from "@/lib/db";
 import type { Paginated } from "@/lib/types";
 import { FILTER_ACTIONS, MESSAGE_FLAGS, type MessageLog, type Warning } from "@/models";
 
@@ -16,11 +16,15 @@ export async function listMessages(
   options: Page & { device?: string; q?: string | null; direction?: string | null; flag?: string | null },
 ): Promise<Paginated<MessageLog>> {
   let query = db().from("wa_message_logs_with_device").select("*", { count: "exact" });
-  if (options.device) query = query.eq("device_id", options.device);
+  if (options.device) {
+    if (!isUuid(options.device)) return { items: [], total: 0, page: options.page, pages: 1 };
+    query = query.eq("device_id", options.device);
+  }
   if (options.direction === "in" || options.direction === "out") query = query.eq("direction", options.direction);
   if (options.flag === "flagged") query = query.not("flag", "is", null);
   else if (MESSAGE_FLAGS.includes(options.flag as never)) query = query.eq("flag", options.flag as string);
-  if (options.q) query = query.or(orIlike(["content", "from", "to"], options.q));
+  const messageQuery = searchQuery(options.q);
+  if (messageQuery) query = query.or(orIlike(["content", "from", "to"], messageQuery));
   return toPage<MessageLog>(await query.order("created_at", { ascending: false }).range(...pageRange(options)), options);
 }
 
@@ -28,10 +32,14 @@ export async function listWarnings(
   options: Page & { device?: string; q?: string | null; action?: string | null; phone?: string | null },
 ): Promise<Paginated<Warning>> {
   let query = db().from("wa_warnings_with_device").select("*", { count: "exact" });
-  if (options.device) query = query.eq("device_id", options.device);
+  if (options.device) {
+    if (!isUuid(options.device)) return { items: [], total: 0, page: options.page, pages: 1 };
+    query = query.eq("device_id", options.device);
+  }
   if (FILTER_ACTIONS.includes(options.action as never)) query = query.eq("action", options.action as string);
   if (options.phone) query = query.eq("phone_number", options.phone);
-  if (options.q) query = query.or(orIlike(["word", "phone_number", "original_message"], options.q));
+  const warningQuery = searchQuery(options.q);
+  if (warningQuery) query = query.or(orIlike(["word", "phone_number", "original_message"], warningQuery));
   return toPage<Warning>(await query.order("created_at", { ascending: false }).range(...pageRange(options)), options);
 }
 

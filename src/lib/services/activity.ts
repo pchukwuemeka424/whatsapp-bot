@@ -1,4 +1,4 @@
-import { db, orIlike, unwrap } from "@/lib/db";
+import { db, orIlike, searchQuery, unwrap } from "@/lib/db";
 import type { ActivityItemDTO, ActivityPageDTO } from "@/lib/types";
 import { TABLES } from "@/models";
 
@@ -35,7 +35,7 @@ export async function listActivity(options: {
   const offset = Math.max(0, options.offset ?? 0);
   const fetchLimit = Math.min(MAX_FETCH, offset + limit);
   const kind = ACTIVITY_KINDS.includes(options.kind as ActivityKind) ? (options.kind as ActivityKind) : null;
-  const q = options.q?.trim() || null;
+  const q = searchQuery(options.q);
   const deviceBase = options.deviceBase ?? (options.isAdmin ? "/admin/devices" : "/devices");
 
   let devicesQuery = db().from(TABLES.devices).select("id, name, status, last_seen, updated_at, user_id");

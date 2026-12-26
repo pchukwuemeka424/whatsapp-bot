@@ -1,12 +1,13 @@
 import { HttpError, requireUser, route } from "@/lib/api";
 import { csvResponse, toCsv } from "@/lib/csv";
-import { db, unwrap } from "@/lib/db";
+import { db, isUuid, unwrap } from "@/lib/db";
 import { isAdminRole, listUserDevices, TABLES } from "@/models";
 
 export const GET = route(async (request) => {
   const user = await requireUser();
   const type = request.nextUrl.searchParams.get("type");
   const deviceId = request.nextUrl.searchParams.get("deviceId");
+  if (deviceId && !isUuid(deviceId)) throw new HttpError(400, "Invalid device");
   const admin = isAdminRole(user.role);
   const ownDevices = await listUserDevices(user.id);
   const ownIds = ownDevices.map((device) => device.id);

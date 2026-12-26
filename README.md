@@ -1,104 +1,156 @@
-# WhatsApp Bot Manager
+# Relay Console
 
-Relay Console is a multi-user WhatsApp operations app. Each account can link WhatsApp lines, apply blocklists and word filters, send or schedule messages, and review activity. Administrators can manage every user, device, and activity stream from one console.
+Relay Console is a multi-user WhatsApp operations platform. It gives each account a private workspace for linked WhatsApp lines, and it gives administrators a single desk for users, devices, messages, and policy.
 
-## Summary
+The product is built for support teams, operators, and small organisations that need more than a shared phone: controlled linking, contact and language rules, a durable record of activity, and a clear split between day-to-day users and system administrators.
 
-The app replaces a single shared inbox with per-account workspaces:
+## What the project is
 
-- Users register, link WhatsApp by pairing code or QR code, and manage their own devices.
-- Incoming messages are checked against blocked numbers and blocked-word rules.
-- Word rules can **block** a message, **warn** the sender, or **replace** the stored copy.
-- Warn notices tell the sender that the recipient has forbidden those words and asks them not to resend.
-- Admins oversee all accounts, devices, messages, filter events, and activity.
+WhatsApp is often run from one handset or one browser session. That model does not scale when several people need their own lines, when unwanted contacts must be ignored, or when certain language must be stopped, warned, or redacted.
 
-The runtime is a Next.js App Router UI on top of a custom Node server. WhatsApp sessions run in `whatsapp-web.js`. Data lives in Supabase Postgres, and live status updates use Supabase Realtime.
+Relay Console solves that by treating each linked WhatsApp account as a managed device:
 
-## Project workflow
+- A user signs in, links one or more WhatsApp lines, and works only inside that account.
+- Incoming traffic is evaluated against the device blocklist and against word rules.
+- Operators can send, template, and schedule outbound messages from a connected line.
+- Every relevant event is logged so the team can review what happened later.
+- Administrators can supervise the whole estate without sharing a single WhatsApp login.
 
-### 1. Start the console
+The console is an operations layer on top of WhatsApp Web. It is not the official WhatsApp Business Cloud API. Sessions run through `whatsapp-web.js` in a long-lived Node.js process with Chrome or Chromium.
 
-1. Install dependencies and copy `.env.example` to `.env`.
-2. Apply the Supabase migrations and run `npm run seed` to create the first super admin.
-3. Start the server with `npm run dev`.
-4. Open `http://localhost:3000`.
+## Who it is for
 
-Signed-out visitors see the landing page. After login, users go to `/dashboard` and admins go to `/admin`.
+| Audience | What they use the console for |
+| --- | --- |
+| End users and operators | Link lines, set filters, send messages, and review their own history |
+| Administrators | Manage accounts, inspect every device, apply global word rules, and audit actions |
+| Super administrators | Change roles, delete users, and own the system configuration |
 
-### 2. User workflow
+Signed-out visitors see the public landing page. After authentication, users are taken to `/dashboard` and administrators to `/admin`.
 
-1. **Create an account** at `/register`, or sign in at `/login`.
-2. **Link a WhatsApp line** from Devices → Link device.
-   - Enter the WhatsApp phone number to get a pairing code, or switch to QR code.
-   - On the phone: WhatsApp → Settings → Linked devices → Link a device.
-3. **Set contact rules** on the device Blocklist tab. Blocked numbers are ignored. Exceptions let a previously blocked number through.
-4. **Set word rules** on the Blocked words tab:
-   - **Block**: stop the message and send the blocked notice.
-   - **Warn**: deliver the message and send the warning notice.
-   - **Replace**: keep the conversation, but censor the stored copy.
-5. **Operate the line**: send messages, save templates, schedule sends, and review message logs, warnings, and activity.
+## How the product works
 
-Incoming message path:
+### Account workspace
+
+Each registered user receives an isolated workspace. Devices, blocklists, templates, schedules, message logs, and notifications belong to that account. One user cannot operate another user's line unless they hold an administrator role.
+
+Registration can be opened or closed by an administrator. Device limits, message logging, and log retention are also system settings.
+
+### Device linking
+
+A device is a named WhatsApp session. The user creates the device, then links it in one of two ways:
+
+1. **Pairing code.** Enter the WhatsApp number, then on the phone open WhatsApp → Settings → Linked devices → Link a device → Link with phone number instead.
+2. **QR code.** Scan the live code from the same Linked devices screen.
+
+The console keeps the page open while WhatsApp starts, then records connection status, phone number, and last-seen time. Sessions are stored on disk so a previously linked line can be restored when the server restarts.
+
+### Inbound control
+
+When a message arrives, the engine applies policy in a fixed order:
 
 ```text
 WhatsApp message
-  → ignore if the sender is blocklisted
-  → match device rules and global admin rules
-  → block / warn / replace as configured
-  → log the event and notify the console
+  → ignore the sender if the number is blocklisted
+  → match device rules and global administrator rules
+  → block, warn, or replace according to the matching rule
+  → write the event to the log and notify the console
 ```
 
-### 3. Admin workflow
+Contact rules:
 
-1. Sign in with an admin or super admin account.
-2. Use **Overview** to see users, devices, message volume, and recent activity.
-3. Use **Users** to search accounts, activate or deactivate access, change roles, and open a user's devices and activity.
-4. Use **Activity** to review messages, filter events, and device status across every account.
-5. Use **Devices**, **Blocked words**, **Messages**, **Monitoring**, **Audit log**, and **Settings** for fleet control, global filters, logs, health, and default notices.
+- A **blocked number** is ignored. The message is not processed as a normal conversation event.
+- An **exception** allows a previously blocked number through.
+- Contacts can be added one at a time or imported from CSV.
 
-Only a super admin can change roles or delete users. Admin actions are written to the audit log.
+Word rules:
 
-### 4. Filter notice workflow
+- **Block** stops the message and sends the blocked notice to the sender.
+- **Warn** delivers the message and sends a warning notice.
+- **Replace** keeps the conversation, but stores a censored copy.
 
-When a warn rule matches, the sender receives the device warning notice, or the system default if the device notice is empty:
+Device notices override the system defaults. Notices may include `{word}` and `{time}`.
 
-> The recipient has forbidden the use of such words ("example"). Please do not resend this message.
+Default warning notice:
 
-`{word}` and `{time}` can be used in warning and blocked notices. Device settings override the defaults in Admin → Settings.
+> Message received  
+> This conversation does not allow the term "{word}". Please avoid using it in future messages.  
+> Time: {time}
 
-## Features
+Default blocked notice:
+
+> Warning  
+> Please be advised that messages containing "{word}" are not permitted in this conversation.  
+> Time: {time}  
+> Kindly refrain from using this language in future messages.
+
+### Outbound operations
+
+A connected device can send a message to a single recipient. Users can save templates and schedule later sends. Each device is rate-limited. Pending schedules can be cancelled before they run.
+
+### Administration
+
+The admin console is the supervisory layer:
+
+- **Overview** shows users, devices, message volume, and recent activity.
+- **Users** supports search, activation, role changes, and per-user device and activity review.
+- **Activity** merges messages, filter events, and device status across every account.
+- **Devices**, **Blocked words**, **Messages**, **Monitoring**, **Audit log**, and **Settings** cover fleet control, global filters, logs, runtime health, and default notices.
+
+Only a super administrator can change roles or delete users. Administrative actions are written to the audit log.
+
+## Capabilities
 
 ### User console
 
-- Registration, login, profile, and password changes
-- Device linking by pairing code or QR code
-- Per-device blocklists, exceptions, and CSV import
+- Registration, sign-in, profile management, and password changes
+- WhatsApp linking by pairing code or QR code
+- Per-device blocklists, exceptions, bulk actions, and CSV import or export
 - Blocked-word rules with block, warn, and replace actions
-- Message sending, templates, and schedules
+- Message sending, templates, and scheduled delivery
 - Message history, warnings, activity, and notifications
 
 ### Admin console
 
-- System overview with users, devices, and recent activity
-- User management and per-user activity
-- Cross-account activity feed with user and type filters
-- Device monitoring and control
-- Global blocked words
+- System overview and live operational counts
+- User lifecycle management and per-user activity
+- Cross-account activity with search and filters
+- Device monitoring, restart, disconnect, and removal
+- Global blocked-word policy
 - Message and filter-event logs
-- Audit log, runtime monitoring, and default notices
+- Audit history, runtime monitoring, and default notices
 
-## Tech stack
+## Architecture
 
-- **App**: Next.js App Router with a custom Node server (`server.ts`)
-- **Database**: Supabase Postgres
-- **Realtime**: Supabase Realtime with row-level security
-- **Auth**: Auth.js credentials provider and bcrypt password hashes
-- **WhatsApp**: whatsapp-web.js
-- **QR codes**: qrcode
+Relay Console is a Next.js application with a custom Node server. The web console and authenticated APIs live in the App Router. WhatsApp sessions live only in `server.ts`, because they need a persistent process, a writable session directory, and a local Chrome or Chromium binary.
 
-## Prerequisites
+```text
+Browser console
+    → Auth.js session
+    → Next.js pages and API routes
+    → Supabase Postgres
+    → custom Node server
+        → WhatsApp engine (whatsapp-web.js + Puppeteer)
+        → local session files
+```
 
-- Node.js 20.9 or higher
+Live status uses Supabase Realtime. The browser receives a short-lived token from `/api/realtime/token`. Row-level security limits events to the signed-in owner, or to administrators. The service-role key remains on the server.
+
+The application must be started with `npm run dev` or `npm start`. `next dev` alone does not start the WhatsApp engine. Serverless hosts cannot keep these sessions alive.
+
+## Technology
+
+- **Application:** Next.js App Router, React, TypeScript
+- **Runtime:** custom Node.js server
+- **Database:** Supabase Postgres
+- **Realtime:** Supabase Realtime with row-level security
+- **Authentication:** Auth.js credentials and bcrypt password hashes
+- **WhatsApp:** whatsapp-web.js
+- **Browser automation:** Puppeteer with Chrome or Chromium
+
+## Requirements
+
+- Node.js 20.9 or later
 - A Supabase project, hosted or local
 - Chrome or Chromium for WhatsApp Web sessions
 
@@ -112,22 +164,20 @@ cd whatsapp-bot
 npm install
 ```
 
-### 2. Configure environment
+### 2. Configure the environment
 
 ```bash
 cp .env.example .env
 ```
 
-Fill in `.env`:
-
 | Variable | Purpose |
 | --- | --- |
-| `SUPABASE_URL` | Project Settings > API > Project URL |
+| `SUPABASE_URL` | Project Settings → API → Project URL |
 | `SUPABASE_ANON_KEY` | Public anon key, used by the browser for Realtime |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only key; never expose it to the browser |
 | `SUPABASE_JWT_SECRET` | Signs short-lived Realtime tokens |
 | `AUTH_SECRET` | Session signing secret (`openssl rand -base64 32`) |
-| `ADMIN_EMAIL` / `ADMIN_USERNAME` / `ADMIN_PASSWORD` | First super admin, created by `npm run seed` |
+| `ADMIN_EMAIL` / `ADMIN_USERNAME` / `ADMIN_PASSWORD` | First super administrator, created by `npm run seed` |
 | `PUPPETEER_EXECUTABLE_PATH` | Optional path to system Chrome or Chromium |
 
 ### 3. Create the database
@@ -141,15 +191,15 @@ npx supabase db push
 
 or by running the SQL files in order in the Supabase SQL editor.
 
-Then create or promote the super admin:
+Then create or promote the super administrator:
 
 ```bash
 npm run seed
 ```
 
-`npm run seed` creates the admin if the email is new. If the account already exists, it only ensures the super admin role.
+`npm run seed` creates the administrator if the email is new. If the account already exists, it only ensures the super administrator role. It does not reset an existing password.
 
-### 4. Run the app
+### 4. Run the console
 
 ```bash
 npm run dev      # development
@@ -159,6 +209,8 @@ npm start        # production server
 
 Open [http://localhost:3000](http://localhost:3000).
 
+Administrators sign in at [http://localhost:3000/login](http://localhost:3000/login) and continue to [http://localhost:3000/admin](http://localhost:3000/admin).
+
 Useful checks:
 
 ```bash
@@ -167,51 +219,49 @@ npm run typecheck
 npm test
 ```
 
-## Project structure
+## Repository layout
 
 ```text
 whatsapp-bot/
-├── server.ts                 # Custom Next.js + WhatsApp server
-├── scripts/seed.ts           # Super admin bootstrap
+├── server.ts                 # Custom Next.js and WhatsApp server
+├── scripts/seed.ts           # Super administrator bootstrap
 ├── src/app/                  # Pages and API routes
 │   ├── (auth)/               # Login and registration
 │   ├── (app)/                # User console
 │   ├── admin/                # Admin console
 │   └── api/                  # Authenticated API handlers
-├── src/components/           # UI for users, devices, and admin
+├── src/components/           # Interface for users, devices, and administration
 ├── src/lib/whatsapp/         # Session engine and word filters
-├── src/lib/services/         # Users, logs, activity, schedules
+├── src/lib/services/         # Users, logs, activity, and schedules
 ├── supabase/migrations/      # Schema, views, RLS, and realtime
 └── sessions/                 # Local WhatsApp auth data (gitignored)
 ```
 
-## Live updates
+## Operating notes
 
-The server writes device status and QR changes to Postgres. The browser requests a short-lived token from `/api/realtime/token` and subscribes to `postgres_changes`. Users receive events for their own devices. Admins receive events for every device. The service role key stays on the server.
+**The console cannot reach Supabase**
+- Confirm `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
+- Confirm every migration has been applied.
 
-## Troubleshooting
+**Administrator sign-in fails after `.env` was changed**
+- `npm run seed` does not reset an existing password.
+- Change the password from the profile page, or update the stored password hash.
 
-**Cannot reach Supabase**
-- Check `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
-- Confirm all migrations have been applied.
-
-**Admin login fails after changing `.env`**
-- `npm run seed` does not reset an existing admin password.
-- Change the password from the admin profile, or update the stored password hash.
-
-**Pairing code or QR code does not appear**
+**A pairing code or QR code does not appear**
 - Keep the device overview open while WhatsApp starts.
 - Confirm Chrome or Chromium is available to Puppeteer.
+- Start the app with `npm run dev` or `npm start`, not `next dev`.
 
-**Device stays disconnected**
+**A device stays disconnected**
 - Confirm the phone still lists the linked device.
 - Reconnect from the device overview and scan or pair again.
+- Keep the Node server running; WhatsApp sessions stop when that process stops.
 
 **Filters do not fire**
 - Confirm the device is connected.
-- Check device rules and global admin rules.
+- Check device rules and global administrator rules.
 - Use the blocked-words test box with a sample message.
 
 ## Disclaimer
 
-Use this project only for legitimate account management and in line with WhatsApp's terms and applicable law.
+Use this project only for legitimate account management, and only in line with WhatsApp's terms and applicable law.

@@ -11,10 +11,8 @@ export async function GET() {
       status: healthy ? "healthy" : "degraded",
       database,
       engine: engine ? "running" : "stopped",
-      activeClients: engine?.listActive().length ?? 0,
-      uptime: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
     },
-    { status: healthy ? 200 : 503 },
+    { status: healthy ? 200 : 503, headers: { "Cache-Control": "no-store" } },
   );
 }
